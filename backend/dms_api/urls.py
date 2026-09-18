@@ -1,18 +1,20 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
+from rest_framework.authtoken import views as auth_views
 from .views import (
     ClassLevelViewSet, GenderViewSet, StatusViewSet,
     RegionViewSet, ZoneViewSet, SchoolViewSet, CasteCategoryViewSet,
     UniformItemViewSet, UniformConfigurationViewSet, TailoringCostViewSet,
     StudentCountViewSet, TextbookViewSet, TextbookDistributionViewSet,
-    ExcelReplicationView, UploadStudentCountView, DownloadExcelReplicationView,
+    ExcelReplicationView, DownloadExcelReplicationView,
     DatabaseStatusView, SeedDatabaseView,
     AcademicYearViewSet, UniformDistributionViewSet, ClothStockViewSet,
     TailorViewSet, TailoringAssignmentViewSet, UserRoleViewSet,
     UniformRequirementViewSet, TextbookRequirementViewSet,
     SchoolCurriculumViewSet, NotebookItemViewSet, NotebookConfigurationViewSet,
     NotebookDistributionViewSet, NotebookRequirementViewSet, SchoolBenefitSettingsViewSet,
-    BenefitClassConfigurationViewSet, GlobalBudgetViewSet
+    BenefitClassConfigurationViewSet, GlobalBudgetViewSet, UserViewSet,
+    CreateAdminView, CreateUserView
 )
 from .excel_views import (
     SchoolTemplateDownloadView, SchoolBulkUploadView,
@@ -26,8 +28,14 @@ from .excel_views import (
     NotebookItemTemplateDownloadView, NotebookItemBulkUploadView,
     NotebookConfigTemplateDownloadView, NotebookConfigBulkUploadView,
 )
+from .excel_distributions import (
+    UniformDistributionTemplateDownloadView, UniformDistributionBulkUploadView,
+    TextbookDistributionTemplateDownloadView, TextbookDistributionBulkUploadView,
+    NotebookDistributionTemplateDownloadView, NotebookDistributionBulkUploadView,
+)
 
 router = DefaultRouter()
+router.register(r'users', UserViewSet, basename='user')
 router.register(r'class-levels', ClassLevelViewSet, basename='class-level')
 router.register(r'genders', GenderViewSet, basename='gender')
 router.register(r'statuses', StatusViewSet, basename='status')
@@ -66,7 +74,6 @@ urlpatterns = [
     path('reports/download-excel/', DownloadExcelReplicationView.as_view(), name='reports-download-excel'),
     path('reports/db-status/',      DatabaseStatusView.as_view(),          name='reports-db-status'),
     path('reports/seed-db/',        SeedDatabaseView.as_view(),            name='reports-seed-db'),
-    path('student-counts/upload-excel/', UploadStudentCountView.as_view(), name='student-counts-upload-excel'),
 
     # ── Excel Template Downloads ──────────────────────────────────────
     path('regions/template/',        RegionTemplateDownloadView.as_view(),       name='region-template'),
@@ -79,6 +86,9 @@ urlpatterns = [
     path('tailoring-costs/template/', TailoringCostTemplateDownloadView.as_view(), name='tailoring-cost-template'),
     path('notebook-items/template/', NotebookItemTemplateDownloadView.as_view(), name='notebook-item-template'),
     path('notebook-configs/template/', NotebookConfigTemplateDownloadView.as_view(), name='notebook-config-template'),
+    path('textbook-distributions/template/', TextbookDistributionTemplateDownloadView.as_view(), name='textbook-distribution-template'),
+    path('notebook-distributions/template/', NotebookDistributionTemplateDownloadView.as_view(), name='notebook-distribution-template'),
+    path('uniform-distributions/template/', UniformDistributionTemplateDownloadView.as_view(), name='uniform-distribution-template'),
 
     # ── Excel Bulk Uploads ────────────────────────────────────────────
     path('regions/bulk-upload/',        RegionBulkUploadView.as_view(),       name='region-bulk-upload'),
@@ -91,7 +101,13 @@ urlpatterns = [
     path('tailoring-costs/bulk-upload/', TailoringCostBulkUploadView.as_view(), name='tailoring-cost-bulk-upload'),
     path('notebook-items/bulk-upload/', NotebookItemBulkUploadView.as_view(), name='notebook-item-bulk-upload'),
     path('notebook-configs/bulk-upload/', NotebookConfigBulkUploadView.as_view(), name='notebook-config-bulk-upload'),
+    path('textbook-distributions/bulk-upload/', TextbookDistributionBulkUploadView.as_view(), name='textbook-distribution-bulk-upload'),
+    path('notebook-distributions/bulk-upload/', NotebookDistributionBulkUploadView.as_view(), name='notebook-distribution-bulk-upload'),
+    path('uniform-distributions/bulk-upload/', UniformDistributionBulkUploadView.as_view(), name='uniform-distribution-bulk-upload'),
 
     # ── Router (must be last) ─────────────────────────────────────────
+    path('login/', auth_views.obtain_auth_token, name='api_token_auth'),
+    path('create-admin/', CreateAdminView.as_view(), name='create-admin'),
+    path('create-user/', CreateUserView.as_view(), name='create-user'),
     path('', include(router.urls)),
 ]

@@ -5,8 +5,8 @@ import { BookOpen, Layers, ArrowRight, Notebook } from 'lucide-react';
 const NotebookHome = () => {
   const sections = [
     {
-      title: 'NCERT Notebooks',
-      description: 'Manage notebook item catalog, class-wise quantity configurations, and distribution analytics for NCERT-curriculum schools.',
+      title: 'Cursive Notebooks',
+      description: 'Manage notebook item catalog, class-wise quantity configurations, and distribution analytics for Cursive notebooks.',
       icon: BookOpen,
       path: '/notebooks/ncert/dashboard',
       color: '#4f46e5',
@@ -16,8 +16,8 @@ const NotebookHome = () => {
       shadow: '0 4px 12px rgba(79,70,229,0.15)'
     },
     {
-      title: 'Samacheer Notebooks',
-      description: 'Manage notebook item catalog, class-wise quantity configurations, and distribution analytics for Samacheer-curriculum schools.',
+      title: 'Exercise Notebooks',
+      description: 'Manage notebook item catalog, class-wise quantity configurations, and distribution analytics for Exercise notebooks.',
       icon: Layers,
       path: '/notebooks/samacheer/dashboard',
       color: '#0d9488',

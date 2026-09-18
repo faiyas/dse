@@ -1,11 +1,25 @@
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api/';
 
 // Helper to make API requests with JSON parsing and error handling
-async function apiRequest(endpoint, options = {}) {
-  const url = `${BASE_URL}${endpoint}`;
+let isAuthFailing = false;
 
+window.addEventListener('auth-failed', () => {
+  isAuthFailing = true;
+  // Reset flag after a while so they can log back in
+  setTimeout(() => { isAuthFailing = false; }, 2000);
+});
+
+async function apiRequest(endpoint, options = {}) {
+  // If we already know auth failed, just silently reject to avoid console spam
+  if (isAuthFailing) {
+    return Promise.reject(new Error("Authentication credentials were not provided."));
+  }
+
+  const url = `${BASE_URL}${endpoint}`;
+  const token = localStorage.getItem('token');
   const headers = {
     'Content-Type': 'application/json',
+    ...(token && { 'Authorization': `Token ${token}` }),
     ...options.headers,
   };
 
@@ -24,6 +38,11 @@ async function apiRequest(endpoint, options = {}) {
     const data = await response.json();
 
     if (!response.ok) {
+      if (response.status === 401) {
+        if (!isAuthFailing) {
+           window.dispatchEvent(new Event('auth-failed'));
+        }
+      }
       throw new Error(data.detail || `HTTP Error: ${response.status}`);
     }
 
@@ -46,17 +65,34 @@ async function apiRequest(endpoint, options = {}) {
 
     return data;
   } catch (error) {
-    console.error(`API Error on ${endpoint}:`, error);
+    if (!isAuthFailing) {
+      console.error(`API Error on ${endpoint}:`, error);
+    }
     throw error;
   }
 }
 
 // Helper for file downloads
-async function downloadFile(endpoint, filename) {
-  const url = `${BASE_URL}${endpoint}`;
+async function downloadFile(endpoint, filename, params = null) {
+  let url = `${BASE_URL}${endpoint}`;
+
+  if (params) {
+    const qs = params.toString();
+    if (qs) url += '?' + qs;
+  }
+  const token = localStorage.getItem('token');
+  const headers = {
+    ...(token && { 'Authorization': `Token ${token}` }),
+  };
+
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, {
+      headers
+    });
     if (!response.ok) {
+      if (response.status === 401) {
+        window.dispatchEvent(new Event('auth-failed'));
+      }
       throw new Error(`HTTP Error: ${response.status}`);
     }
     const blob = await response.blob();
@@ -79,16 +115,24 @@ async function uploadFile(endpoint, file) {
   const url = `${BASE_URL}${endpoint}`;
   const formData = new FormData();
   formData.append('file', file);
-  
+  const token = localStorage.getItem('token');
+  const headers = {
+    ...(token && { 'Authorization': `Token ${token}` }),
+  };
+
   try {
     const response = await fetch(url, {
       method: 'POST',
+      headers,
       body: formData,
     });
     
     const data = await response.json();
     
     if (!response.ok) {
+      if (data && data.status === 'validation_failed') {
+        return data; // Return validation payload for UI to handle gracefully
+      }
       throw new Error(data.error || `HTTP Error: ${response.status}`);
     }
     
@@ -125,9 +169,6 @@ export const api = {
 
   // Caste Categories
   fetchCastes: () => apiRequest('castes/'),
-  createCaste: (name) => apiRequest('castes/', { method: 'POST', body: JSON.stringify({ name }) }),
-  updateCaste: (id, name) => apiRequest(`castes/${id}/`, { method: 'PUT', body: JSON.stringify({ name }) }),
-  deleteCaste: (id) => apiRequest(`castes/${id}/`, { method: 'DELETE' }),
 
   // Uniform Items
   fetchItems: () => apiRequest('items/'),
@@ -177,6 +218,10 @@ export const api = {
 
   // Academic Years
   fetchAcademicYears: () => apiRequest('academic-years/'),
+  createAcademicYear: (data) => apiRequest('academic-years/', { method: 'POST', body: JSON.stringify(data) }),
+  updateAcademicYear: (data) => apiRequest(`academic-years/${data.id}/`, { method: 'PUT', body: JSON.stringify(data) }),
+  setAcademicYearActive: (id) => apiRequest(`academic-years/${id}/`, { method: 'PATCH', body: JSON.stringify({ is_active: true }) }),
+  deleteAcademicYear: (id) => apiRequest(`academic-years/${id}/`, { method: 'DELETE' }),
 
   // Cloth Stocks
   fetchClothStocks: () => apiRequest('cloth-stocks/'),
@@ -192,6 +237,7 @@ export const api = {
 
   // Uniform Distributions
   fetchUniformDistributions: (academicYearId) => apiRequest(`uniform-distributions/${academicYearId ? `?academic_year_id=${academicYearId}` : ''}`),
+  saveUniformDistribution: (data) => apiRequest('uniform-distributions/', { method: 'POST', body: JSON.stringify(data) }),
 
   // Uniform Requirements
   fetchUniformRequirements: (academicYearId) => apiRequest(`uniform-requirements/${academicYearId ? `?academic_year_id=${academicYearId}` : ''}`),
@@ -213,8 +259,12 @@ export const api = {
     
     const url = `${BASE_URL}student-counts/upload-excel/`;
     try {
+      const token = localStorage.getItem('token');
       const response = await fetch(url, {
         method: 'POST',
+        headers: {
+          ...(token && { 'Authorization': `Token ${token}` })
+        },
         body: formData
       });
       const data = await response.json();
@@ -243,19 +293,27 @@ export const api = {
   downloadUniformConfigTemplate: () => downloadFile('configurations/template/', 'uniform_config_template.xlsx'),
   downloadTailoringCostTemplate: () => downloadFile('tailoring-costs/template/', 'tailoring_cost_template.xlsx'),
   downloadNotebookItemTemplate: () => downloadFile('notebook-items/template/', 'notebook_item_template.xlsx'),
-  downloadNotebookConfigTemplate: () => downloadFile('notebook-configs/template/', 'notebook_config_template.xlsx'),
-
-  // Excel Bulk Uploads
-  uploadSchools: (file) => uploadFile('schools/bulk-upload/', file),
+  downloadNotebookConfigTemplate: () => downloadFile('notebook-configs/template/', 'notebook-configs-template.xlsx'),
+  uploadNotebookConfigs: (file) => uploadFile('notebook-configs/bulk-upload/', file),
+  
+  downloadTextbookDistributionTemplate: (params) => downloadFile('textbook-distributions/template/', 'textbook-distribution-template.xlsx', params),
+  uploadTextbookDistributions: (file) => uploadFile('textbook-distributions/bulk-upload/', file),
+  
+  downloadNotebookDistributionTemplate: (params) => downloadFile('notebook-distributions/template/', 'notebook-distribution-template.xlsx', params),
+  uploadNotebookDistributions: (file) => uploadFile('notebook-distributions/bulk-upload/', file),
   uploadRegions: (file) => uploadFile('regions/bulk-upload/', file),
   uploadZones: (file) => uploadFile('zones/bulk-upload/', file),
   uploadTextbooks: (file) => uploadFile('textbooks/bulk-upload/', file),
   uploadStudentCounts: (file) => uploadFile('student-counts/bulk-upload/', file),
   uploadUniformItems: (file) => uploadFile('items/bulk-upload/', file),
+
+  // Excel Bulk Uploads
+  uploadSchools: (file) => uploadFile('schools/bulk-upload/', file),
   uploadUniformConfigs: (file) => uploadFile('configurations/bulk-upload/', file),
+  downloadUniformDistributionTemplate: () => downloadFile('uniform-distributions/template/', 'uniform-distribution-template.xlsx'),
+  uploadUniformDistributions: (file) => uploadFile('uniform-distributions/bulk-upload/', file),
   uploadTailoringCosts: (file) => uploadFile('tailoring-costs/bulk-upload/', file),
   uploadNotebookItems: (file) => uploadFile('notebook-items/bulk-upload/', file),
-  uploadNotebookConfigs: (file) => uploadFile('notebook-configs/bulk-upload/', file),
 
   // School Curriculums
   fetchSchoolCurriculums: (params = {}) => {
@@ -317,5 +375,10 @@ export const api = {
     method: 'POST',
     body: JSON.stringify(data)
   }),
+
+  // Users
+  fetchUsers: () => apiRequest('users/'),
+  createUser: (data) => apiRequest('users/', { method: 'POST', body: JSON.stringify(data) }),
+  deleteUser: (id) => apiRequest(`users/${id}/`, { method: 'DELETE' }),
 };
 

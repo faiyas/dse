@@ -817,7 +817,7 @@ def calculate_ncert_xi_xii(rows, is_sc=False):
         )
         
         samacheer_q = Q(
-            textbook__curriculum='SAMACHEER',
+            textbook__curriculum__iexact='SAMACHEER',
             school__benefit_settings__samacheer_enabled=True
         ) & (
             Q(school__benefit_settings__samacheer_start_class__isnull=True) |
@@ -1031,7 +1031,7 @@ def calculate_ncert_final_req(rows):
         )
         
         samacheer_q = Q(
-            textbook__curriculum='SAMACHEER',
+            textbook__curriculum__iexact='SAMACHEER',
             school__benefit_settings__samacheer_enabled=True
         ) & (
             Q(school__benefit_settings__samacheer_start_class__isnull=True) |

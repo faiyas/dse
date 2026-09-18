@@ -29,7 +29,10 @@ class RegionTemplateDownloadView(APIView):
             f"Status: Must be one of: {statuses_list}",
             "Region Code: Must be unique.",
         ]
-        buf = ExcelTemplateGenerator.create_template('Regions', columns, instructions)
+        data_rows = []
+        for r in Region.objects.all():
+            data_rows.append([r.name, r.code, r.description, r.status.name if r.status else 'Active'])
+        buf = ExcelTemplateGenerator.create_template('Regions', columns, instructions, data_rows=data_rows)
         return ExcelTemplateGenerator.generate_http_response(buf, 'region_template')
 
 
@@ -102,7 +105,13 @@ class ZoneTemplateDownloadView(APIView):
             "Zone Code: Must be unique.",
             "Mobile Number: 10-15 digits.",
         ]
-        buf = ExcelTemplateGenerator.create_template('Zones', columns, instructions)
+        data_rows = []
+        for z in Zone.objects.select_related('region').all():
+            data_rows.append([
+                z.name, z.code, z.region.code if z.region else '', 
+                z.head_name, z.head_position, z.mobile_number
+            ])
+        buf = ExcelTemplateGenerator.create_template('Zones', columns, instructions, data_rows=data_rows)
         return ExcelTemplateGenerator.generate_http_response(buf, 'zone_template')
 
 
@@ -189,7 +198,26 @@ class SchoolTemplateDownloadView(APIView):
             f"Start/End Class names: one of — {class_levels}",
             "Mobile Number: 10-15 digits.",
         ]
-        buf = ExcelTemplateGenerator.create_template('Schools', columns, instructions)
+        data_rows = []
+        for s in School.objects.select_related('zone').all():
+            bs = getattr(s, 'benefit_settings', None)
+            data_rows.append([
+                s.name, s.udise_code, s.zone.code if s.zone else '', s.school_type,
+                'Yes' if bs and bs.textbook_enabled and bs.ncert_enabled else 'No',
+                bs.ncert_start_class.name if bs and bs.ncert_start_class else '',
+                bs.ncert_end_class.name if bs and bs.ncert_end_class else '',
+                'Yes' if bs and bs.textbook_enabled and bs.samacheer_enabled else 'No',
+                bs.samacheer_start_class.name if bs and bs.samacheer_start_class else '',
+                bs.samacheer_end_class.name if bs and bs.samacheer_end_class else '',
+                'Yes' if bs and bs.uniform_enabled else 'No',
+                bs.uniform_start_class.name if bs and bs.uniform_start_class else '',
+                bs.uniform_end_class.name if bs and bs.uniform_end_class else '',
+                'Yes' if bs and bs.notebook_enabled else 'No',
+                bs.notebook_start_class.name if bs and bs.notebook_start_class else '',
+                bs.notebook_end_class.name if bs and bs.notebook_end_class else '',
+                s.address, s.village, s.district, s.contact_person, s.mobile_number
+            ])
+        buf = ExcelTemplateGenerator.create_template('Schools', columns, instructions, data_rows=data_rows)
         return ExcelTemplateGenerator.generate_http_response(buf, 'school_template')
 
 
@@ -336,7 +364,14 @@ class TextbookTemplateDownloadView(APIView):
             "Book Code: Must be unique.",
             "Total Stock / Rate: numeric, optional (default 0).",
         ]
-        buf = ExcelTemplateGenerator.create_template('Textbooks', columns, instructions)
+        data_rows = []
+        for t in Textbook.objects.select_related('class_level', 'status').all():
+            data_rows.append([
+                t.name, t.code, t.class_level.name if t.class_level else '',
+                t.subject, t.medium, t.curriculum, t.status.name if t.status else 'Active',
+                t.total_stock, t.rate
+            ])
+        buf = ExcelTemplateGenerator.create_template('Textbooks', columns, instructions, data_rows=data_rows)
         return ExcelTemplateGenerator.generate_http_response(buf, 'textbook_template')
 
 
@@ -428,15 +463,39 @@ class StudentCountTemplateDownloadView(APIView):
     def get(self, request):
         class_levels = ', '.join(ClassLevel.objects.order_by('order').values_list('name', flat=True))
         school_codes = ', '.join(School.objects.values_list('udise_code', flat=True)[:10])
+        
+        caste_cats = list(CasteCategory.objects.all())
         columns = ['School Code*', 'Class Level*', 'Boys Count*', 'Girls Count*']
+        for c in caste_cats:
+            columns.append(f"{c.name} Boys")
+            columns.append(f"{c.name} Girls")
+            
         instructions = [
             f"School Code examples: {school_codes}",
             f"Class Level: one of — {class_levels}",
             "Counts: non-negative integers.",
             "Existing records for the same School + Class will be updated.",
         ]
-        buf = ExcelTemplateGenerator.create_template('Student Counts', columns, instructions)
+        
+        data_rows = []
+        active_year = AcademicYear.objects.filter(is_active=True).first()
+        if active_year:
+            counts = StudentCount.objects.filter(academic_year=active_year).select_related('school', 'class_level')
+            for c in counts:
+                row = [c.school.udise_code if c.school else '', c.class_level.name if c.class_level else '', c.boys_count, c.girls_count]
+                caste_counts = {cc.caste_category_id: cc for cc in CasteStudentCount.objects.filter(student_count=c)}
+                for cat in caste_cats:
+                    if cat.id in caste_counts:
+                        row.append(caste_counts[cat.id].boys_count)
+                        row.append(caste_counts[cat.id].girls_count)
+                    else:
+                        row.append(0)
+                        row.append(0)
+                data_rows.append(row)
+                
+        buf = ExcelTemplateGenerator.create_template('Student Counts', columns, instructions, data_rows=data_rows)
         return ExcelTemplateGenerator.generate_http_response(buf, 'student_count_template')
+
 
 
 class StudentCountBulkUploadView(APIView):
@@ -521,7 +580,12 @@ class UniformItemTemplateDownloadView(APIView):
             f"Status: Must be one of — {statuses_list}",
             "Item Name: Must be unique.",
         ]
-        buf = ExcelTemplateGenerator.create_template('Uniform Items', columns, instructions)
+        data_rows = []
+        for u in UniformItem.objects.select_related('gender', 'status').all():
+            data_rows.append([
+                u.name, u.gender.name if u.gender else '', u.status.name if u.status else 'Active'
+            ])
+        buf = ExcelTemplateGenerator.create_template('Uniform Items', columns, instructions, data_rows=data_rows)
         return ExcelTemplateGenerator.generate_http_response(buf, 'uniform_item_template')
 
 
@@ -605,7 +669,18 @@ class UniformConfigTemplateDownloadView(APIView):
             "Multiple rows with same Class Level + Gender are grouped together.",
             "Existing config for that Class + Gender will be REPLACED.",
         ]
-        buf = ExcelTemplateGenerator.create_template('Uniform Configurations', columns, instructions)
+        data_rows = []
+        active_year = AcademicYear.objects.filter(is_active=True).first()
+        if active_year:
+            configs = UniformConfigurationItem.objects.filter(configuration__academic_year=active_year).select_related('configuration__class_level', 'configuration__gender', 'uniform_item')
+            for c in configs:
+                data_rows.append([
+                    c.configuration.class_level.name if c.configuration and c.configuration.class_level else '',
+                    c.configuration.gender.name if c.configuration and c.configuration.gender else '',
+                    c.uniform_item.name if c.uniform_item else '',
+                    c.allowed_quantity
+                ])
+        buf = ExcelTemplateGenerator.create_template('Uniform Configurations', columns, instructions, data_rows=data_rows)
         return ExcelTemplateGenerator.generate_http_response(buf, 'uniform_config_template')
 
 
@@ -703,7 +778,18 @@ class TailoringCostTemplateDownloadView(APIView):
             "Cost: non-negative decimal e.g. 250.00",
             "Existing costs for the same Class + Gender + Item will be UPDATED.",
         ]
-        buf = ExcelTemplateGenerator.create_template('Tailoring Costs', columns, instructions)
+        data_rows = []
+        active_year = AcademicYear.objects.filter(is_active=True).first()
+        if active_year:
+            configs = BenefitClassConfiguration.objects.filter(academic_year=active_year).select_related('class_level', 'gender', 'uniform_item')
+            for c in configs:
+                data_rows.append([
+                    c.class_level.name if c.class_level else '',
+                    c.gender.name if c.gender else '',
+                    c.uniform_item.name if c.uniform_item else '',
+                    c.stitching_fee
+                ])
+        buf = ExcelTemplateGenerator.create_template('Tailoring Costs', columns, instructions, data_rows=data_rows)
         return ExcelTemplateGenerator.generate_http_response(buf, 'tailoring_cost_template')
 
 
@@ -792,7 +878,12 @@ class NotebookItemTemplateDownloadView(APIView):
             "Cost: Positive decimal (e.g. 25.50)",
             "Old Stock: Integer (default 0)"
         ]
-        buf = ExcelTemplateGenerator.create_template('Notebook Items', columns, instructions)
+        data_rows = []
+        for n in NotebookItem.objects.select_related('status').all():
+            data_rows.append([
+                n.name, n.cost, n.old_stock, n.status.name if n.status else 'Active'
+            ])
+        buf = ExcelTemplateGenerator.create_template('Notebook Items', columns, instructions, data_rows=data_rows)
         return ExcelTemplateGenerator.generate_http_response(buf, 'notebook_item_template')
 
 
@@ -874,7 +965,19 @@ class NotebookConfigTemplateDownloadView(APIView):
             "Multiple rows with same Curriculum + Class + Gender are grouped.",
             "Existing config for that Curriculum + Class + Gender will be REPLACED."
         ]
-        buf = ExcelTemplateGenerator.create_template('Notebook Configurations', columns, instructions)
+        data_rows = []
+        active_year = AcademicYear.objects.filter(is_active=True).first()
+        if active_year:
+            configs = NotebookConfigurationItem.objects.filter(configuration__academic_year=active_year).select_related('configuration__class_level', 'configuration__gender', 'notebook_item')
+            for c in configs:
+                data_rows.append([
+                    c.configuration.curriculum if c.configuration else '',
+                    c.configuration.class_level.name if c.configuration and c.configuration.class_level else '',
+                    c.configuration.gender.name if c.configuration and c.configuration.gender else '',
+                    c.notebook_item.name if c.notebook_item else '',
+                    c.quantity
+                ])
+        buf = ExcelTemplateGenerator.create_template('Notebook Configurations', columns, instructions, data_rows=data_rows)
         return ExcelTemplateGenerator.generate_http_response(buf, 'notebook_config_template')
 
 

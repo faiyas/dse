@@ -23,6 +23,9 @@ const RegionManagement = () => {
   const [code, setCode] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState('Active');
+  const [headName, setHeadName] = useState('');
+  const [headPosition, setHeadPosition] = useState('');
+  const [mobileNumber, setMobileNumber] = useState('');
   
   // Errors state
   const [error, setError] = useState('');
@@ -34,6 +37,9 @@ const RegionManagement = () => {
     setCode('');
     setDescription('');
     setStatus(statuses[0]?.name || 'Active');
+    setHeadName('');
+    setHeadPosition('');
+    setMobileNumber('');
     setError('');
     setIsModalOpen(true);
   };
@@ -45,6 +51,9 @@ const RegionManagement = () => {
     setCode(region.code);
     setDescription(region.description);
     setStatus(region.status || statuses[0]?.name || 'Active');
+    setHeadName(region.headName || '');
+    setHeadPosition(region.headPosition || '');
+    setMobileNumber(region.mobileNumber || '');
     setError('');
     setIsModalOpen(true);
   };
@@ -63,6 +72,7 @@ const RegionManagement = () => {
       (!selectedRegion || r.id !== selectedRegion.id)
     );
     if (duplicate) {
+      
       setError('Region Code must be unique.');
       return;
     }
@@ -71,7 +81,10 @@ const RegionManagement = () => {
       name: name.trim(),
       code: code.trim().toUpperCase(),
       description: description.trim(),
-      status
+      status,
+      headName: headName.trim(),
+      headPosition: headPosition.trim(),
+      mobileNumber: mobileNumber.trim()
     };
 
     if (selectedRegion) {
@@ -100,7 +113,8 @@ const RegionManagement = () => {
   // Filter & Search regions
   const filteredRegions = regions.filter(r => {
     const matchesSearch = r.name.toLowerCase().includes(search.toLowerCase()) || 
-                          r.code.toLowerCase().includes(search.toLowerCase());
+                          r.code.toLowerCase().includes(search.toLowerCase()) ||
+                          (r.headName && r.headName.toLowerCase().includes(search.toLowerCase()));
     const matchesStatus = statusFilter === 'All' || r.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -184,7 +198,9 @@ const RegionManagement = () => {
               <tr>
                 <th>Region Code</th>
                 <th>Region Name</th>
-                <th>Description</th>
+                <th>Region Head</th>
+                <th>Position</th>
+                <th>Contact</th>
                 <th>Status</th>
                 <th style={{ width: '100px' }}>Actions</th>
               </tr>
@@ -201,7 +217,9 @@ const RegionManagement = () => {
                   <tr key={region.id}>
                     <td><strong>{region.code}</strong></td>
                     <td>{region.name}</td>
-                    <td>{region.description || <span style={{ color: 'var(--text-muted)' }}>No description</span>}</td>
+                    <td>{region.headName || <span style={{ color: 'var(--text-muted)' }}>Not Assigned</span>}</td>
+                    <td>{region.headPosition || <span style={{ color: 'var(--text-muted)' }}>-</span>}</td>
+                    <td>{region.mobileNumber || <span style={{ color: 'var(--text-muted)' }}>-</span>}</td>
                     <td>
                       <span className={`badge ${region.status === 'Inactive' ? 'badge-inactive' : 'badge-active'}`}>
                         {region.status || 'Active'}
@@ -299,6 +317,39 @@ const RegionManagement = () => {
                     placeholder="Optional description of the region..."
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Region Head Name</label>
+                  <input 
+                    type="text" 
+                    className="form-control" 
+                    placeholder="e.g. Mr. Rajesh Kumar"
+                    value={headName}
+                    onChange={(e) => setHeadName(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Region Head Position</label>
+                  <input 
+                    type="text" 
+                    className="form-control" 
+                    placeholder="e.g. Regional Director"
+                    value={headPosition}
+                    onChange={(e) => setHeadPosition(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Mobile Number</label>
+                  <input 
+                    type="tel" 
+                    className="form-control" 
+                    placeholder="e.g. 9876543210"
+                    value={mobileNumber}
+                    onChange={(e) => setMobileNumber(e.target.value)}
                   />
                 </div>
 

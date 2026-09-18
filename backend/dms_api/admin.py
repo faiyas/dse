@@ -149,7 +149,7 @@ class SamacheerTextbookAdmin(admin.ModelAdmin):
 
 @admin.register(NcertTextbookDistribution)
 class NcertTextbookDistributionAdmin(admin.ModelAdmin):
-    list_display = ('school', 'class_level', 'textbook', 'academic_year', 'old_stock', 'boys_count', 'girls_count')
+    list_display = ('school', 'class_level', 'textbook', 'academic_year', 'old_stock', 'sc_count', 'oebc_count')
     list_filter = ('class_level', 'school__zone__region', 'school__zone', 'academic_year')
     search_fields = ('school__name', 'textbook__name')
 
@@ -164,7 +164,7 @@ class NcertTextbookDistributionAdmin(admin.ModelAdmin):
 
 @admin.register(SamacheerTextbookDistribution)
 class SamacheerTextbookDistributionAdmin(admin.ModelAdmin):
-    list_display = ('school', 'class_level', 'textbook', 'academic_year', 'old_stock', 'boys_count', 'girls_count')
+    list_display = ('school', 'class_level', 'textbook', 'academic_year', 'old_stock', 'sc_count', 'oebc_count')
     list_filter = ('class_level', 'school__zone__region', 'school__zone', 'academic_year')
     search_fields = ('school__name', 'textbook__name')
 
@@ -187,7 +187,7 @@ class TextbookAdmin(admin.ModelAdmin):
 
 @admin.register(TextbookDistribution)
 class TextbookDistributionAdmin(admin.ModelAdmin):
-    list_display = ('school', 'class_level', 'textbook', 'academic_year', 'old_stock', 'boys_count', 'girls_count')
+    list_display = ('school', 'class_level', 'textbook', 'academic_year', 'old_stock', 'sc_count', 'oebc_count')
     list_filter = ('class_level', 'school__zone__region', 'academic_year')
     search_fields = ('school__name', 'textbook__name')
 
@@ -249,13 +249,13 @@ class NotebookConfigurationItemInline(admin.TabularInline):
 
 @admin.register(NotebookConfiguration)
 class NotebookConfigurationAdmin(admin.ModelAdmin):
-    list_display = ('curriculum', 'class_level', 'gender')
-    list_filter = ('curriculum', 'class_level', 'gender')
+    list_display = ('curriculum', 'class_level')
+    list_filter = ('curriculum', 'class_level')
     inlines = [NotebookConfigurationItemInline]
 
 @admin.register(NotebookDistribution)
 class NotebookDistributionAdmin(admin.ModelAdmin):
-    list_display = ('school', 'class_level', 'notebook_item', 'academic_year', 'boys_count', 'girls_count', 'distributed_quantity', 'distribution_date')
+    list_display = ('school', 'class_level', 'notebook_item', 'academic_year', 'sc_count', 'oebc_count', 'distributed_quantity', 'distribution_date')
     list_filter = ('class_level', 'school__zone__region', 'academic_year')
     search_fields = ('school__name', 'notebook_item__name')
 

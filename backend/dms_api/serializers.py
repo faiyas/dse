@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from django.contrib.auth.models import User
 from .models import (
     ClassLevel, Gender, Status, Region, Zone, School, CasteCategory, UniformItem, 
     UniformConfiguration, UniformConfigurationItem, TailoringCost, 
@@ -11,6 +12,30 @@ from .models import (
 )
 
 # Core Dynamic Models Serializers
+class UserSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True)
+
+    class Meta:
+        model = User
+        fields = ('id', 'username', 'password', 'email', 'is_staff', 'is_superuser', 'date_joined')
+        read_only_fields = ('date_joined',)
+
+    def create(self, validated_data):
+        user = User(
+            username=validated_data['username'],
+            email=validated_data.get('email', ''),
+            is_staff=validated_data.get('is_staff', False),
+            is_superuser=validated_data.get('is_superuser', False),
+        )
+        user.set_password(validated_data['password'])
+        user.save()
+        return user
+
+    def update(self, instance, validated_data):
+        if 'password' in validated_data:
+            instance.set_password(validated_data.pop('password'))
+        return super().update(instance, validated_data)
+
 class ClassLevelSerializer(serializers.ModelSerializer):
     class Meta:
         model = ClassLevel
@@ -40,10 +65,13 @@ class RegionSerializer(serializers.ModelSerializer):
 
 class ZoneSerializer(serializers.ModelSerializer):
     regionId = serializers.PrimaryKeyRelatedField(source='region', queryset=Region.objects.all())
+    headName = serializers.CharField(source='head_name', required=False, allow_blank=True, allow_null=True)
+    headPosition = serializers.CharField(source='head_position', required=False, allow_blank=True, allow_null=True)
+    mobileNumber = serializers.CharField(source='mobile_number', required=False, allow_blank=True, allow_null=True)
 
     class Meta:
         model = Zone
-        fields = ['id', 'name', 'code', 'regionId', 'head_name', 'head_position', 'mobile_number']
+        fields = ['id', 'name', 'code', 'regionId', 'headName', 'headPosition', 'mobileNumber']
 
 
 class SchoolSerializer(serializers.ModelSerializer):
@@ -249,12 +277,13 @@ class TextbookDistributionSerializer(serializers.ModelSerializer):
     textbookId = serializers.PrimaryKeyRelatedField(source='textbook', queryset=Textbook.objects.all())
     academicYearId = serializers.PrimaryKeyRelatedField(source='academic_year', queryset=AcademicYear.objects.all())
     oldStock = serializers.IntegerField(source='old_stock', required=False, default=0)
-    boysCount = serializers.IntegerField(source='boys_count')
-    girlsCount = serializers.IntegerField(source='girls_count')
+    scCount = serializers.IntegerField(source='sc_count')
+    oebcCount = serializers.IntegerField(source='oebc_count')
 
     class Meta:
         model = TextbookDistribution
-        fields = ['id', 'schoolId', 'classId', 'textbookId', 'academicYearId', 'oldStock', 'boysCount', 'girlsCount']
+        fields = ['id', 'schoolId', 'classId', 'textbookId', 'academicYearId', 'oldStock', 'scCount', 'oebcCount']
+        validators = []
 
     def create(self, validated_data):
         school = validated_data['school']
@@ -262,8 +291,8 @@ class TextbookDistributionSerializer(serializers.ModelSerializer):
         textbook = validated_data['textbook']
         academic_year = validated_data['academic_year']
         old_stock = validated_data.get('old_stock', 0)
-        boys_count = validated_data['boys_count']
-        girls_count = validated_data['girls_count']
+        sc_count = validated_data['sc_count']
+        oebc_count = validated_data['oebc_count']
 
         distribution, created = TextbookDistribution.objects.update_or_create(
             school=school,
@@ -272,8 +301,8 @@ class TextbookDistributionSerializer(serializers.ModelSerializer):
             academic_year=academic_year,
             defaults={
                 'old_stock': old_stock,
-                'boys_count': boys_count,
-                'girls_count': girls_count
+                'sc_count': sc_count,
+                'oebc_count': oebc_count
             }
         )
         return distribution
@@ -321,14 +350,38 @@ class UniformDistributionSerializer(serializers.ModelSerializer):
     classId = serializers.SlugRelatedField(source='class_level', slug_field='name', queryset=ClassLevel.objects.all())
     itemId = serializers.PrimaryKeyRelatedField(source='item', queryset=UniformItem.objects.all())
     academicYearId = serializers.PrimaryKeyRelatedField(source='academic_year', queryset=AcademicYear.objects.all())
-    boysCount = serializers.IntegerField(source='boys_count')
-    girlsCount = serializers.IntegerField(source='girls_count')
-    distributedQuantity = serializers.IntegerField(source='distributed_quantity')
+    boysCount = serializers.IntegerField(source='boys_count', required=False, default=0)
+    girlsCount = serializers.IntegerField(source='girls_count', required=False, default=0)
+    distributedQuantity = serializers.IntegerField(source='distributed_quantity', required=False, default=0)
     distributionDate = serializers.DateField(source='distribution_date')
 
     class Meta:
         model = UniformDistribution
         fields = ['id', 'schoolId', 'classId', 'itemId', 'academicYearId', 'boysCount', 'girlsCount', 'distributedQuantity', 'distributionDate']
+        validators = []
+
+    def create(self, validated_data):
+        school = validated_data['school']
+        class_level = validated_data['class_level']
+        item = validated_data['item']
+        academic_year = validated_data['academic_year']
+        boys_count = validated_data.get('boys_count', 0)
+        girls_count = validated_data.get('girls_count', 0)
+        distributed_quantity = boys_count + girls_count
+
+        distribution, created = UniformDistribution.objects.update_or_create(
+            school=school,
+            class_level=class_level,
+            item=item,
+            academic_year=academic_year,
+            defaults={
+                'boys_count': boys_count,
+                'girls_count': girls_count,
+                'distributed_quantity': distributed_quantity,
+                'distribution_date': validated_data['distribution_date']
+            }
+        )
+        return distribution
 
 
 class UniformRequirementSerializer(serializers.ModelSerializer):
@@ -387,22 +440,19 @@ class NotebookConfigurationItemSerializer(serializers.ModelSerializer):
 class NotebookConfigurationSerializer(serializers.ModelSerializer):
     items = NotebookConfigurationItemSerializer(many=True, required=False)
     classId = serializers.SlugRelatedField(slug_field='name', queryset=ClassLevel.objects.all(), source='class_level')
-    gender = serializers.SlugRelatedField(slug_field='name', queryset=Gender.objects.all())
 
     class Meta:
         model = NotebookConfiguration
-        fields = ['id', 'curriculum', 'classId', 'gender', 'items']
+        fields = ['id', 'curriculum', 'classId', 'items']
 
     def create(self, validated_data):
         items_data = self.initial_data.get('items', [])
         curriculum = validated_data['curriculum']
         class_level = validated_data['class_level']
-        gender = validated_data['gender']
 
         config, created = NotebookConfiguration.objects.update_or_create(
             curriculum=curriculum,
-            class_level=class_level,
-            gender=gender
+            class_level=class_level
         )
         
         NotebookConfigurationItem.objects.filter(configuration=config).delete()
@@ -426,14 +476,41 @@ class NotebookDistributionSerializer(serializers.ModelSerializer):
     classId = serializers.SlugRelatedField(source='class_level', slug_field='name', queryset=ClassLevel.objects.all())
     notebookItemId = serializers.PrimaryKeyRelatedField(source='notebook_item', queryset=NotebookItem.objects.all())
     academicYearId = serializers.PrimaryKeyRelatedField(source='academic_year', queryset=AcademicYear.objects.all())
-    boysCount = serializers.IntegerField(source='boys_count')
-    girlsCount = serializers.IntegerField(source='girls_count')
-    distributedQuantity = serializers.IntegerField(source='distributed_quantity')
+    scCount = serializers.IntegerField(source='sc_count', required=False, default=0)
+    oebcCount = serializers.IntegerField(source='oebc_count', required=False, default=0)
+    distributedQuantity = serializers.IntegerField(source='distributed_quantity', required=False, default=0)
     oldStock = serializers.IntegerField(source='old_stock', required=False, default=0)
 
     class Meta:
         model = NotebookDistribution
-        fields = ['id', 'schoolId', 'classId', 'notebookItemId', 'academicYearId', 'boysCount', 'girlsCount', 'distributedQuantity', 'oldStock', 'distribution_date']
+        fields = ['id', 'schoolId', 'classId', 'notebookItemId', 'academicYearId', 'scCount', 'oebcCount', 'distributedQuantity', 'oldStock']
+        validators = []
+
+    def create(self, validated_data):
+        from django.utils import timezone
+        school = validated_data['school']
+        class_level = validated_data['class_level']
+        notebook_item = validated_data['notebook_item']
+        academic_year = validated_data['academic_year']
+        old_stock = validated_data.get('old_stock', 0)
+        sc_count = validated_data.get('sc_count', 0)
+        oebc_count = validated_data.get('oebc_count', 0)
+        distributed_quantity = sc_count + oebc_count
+
+        distribution, created = NotebookDistribution.objects.update_or_create(
+            school=school,
+            class_level=class_level,
+            notebook_item=notebook_item,
+            academic_year=academic_year,
+            defaults={
+                'old_stock': old_stock,
+                'sc_count': sc_count,
+                'oebc_count': oebc_count,
+                'distributed_quantity': distributed_quantity,
+                'distribution_date': timezone.now().date()
+            }
+        )
+        return distribution
 
 
 class NotebookRequirementSerializer(serializers.ModelSerializer):
@@ -493,6 +570,6 @@ class GlobalBudgetSerializer(serializers.ModelSerializer):
     class Meta:
         model = GlobalBudget
         fields = [
-            'id', 'academicYearId', 'uniform_budget', 'ncert_books_budget',
+            'id', 'academicYearId', 'cloth_budget', 'stitching_budget', 'ncert_books_budget',
             'samacheer_books_budget', 'ncert_notes_budget', 'samacheer_notes_budget'
         ]

@@ -1,7 +1,7 @@
 import React, { useState, useId } from 'react';
 import { Download, Upload, FileSpreadsheet, CheckCircle, XCircle, AlertCircle, X } from 'lucide-react';
 
-const ExcelImportExport = ({ moduleName, onDownloadTemplate, onUpload, onSuccess }) => {
+const ExcelImportExport = ({ moduleName, onDownloadTemplate, onUpload, onSuccess, downloadLabel }) => {
   const uid = useId(); // unique per instance — avoids duplicate id= collisions
   const inputId = `excel-file-input-${uid}`;
 

@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     
     # External Apps
     'rest_framework',
+    'rest_framework.authtoken',
     'corsheaders',
 
     # Internal Apps
@@ -88,13 +89,18 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-LIVE_DATABASE_URL = "postgresql://dse_db_fbj9_user:Yg208blo6zxHWLK77DkrL3AEcNSdMHpY@dpg-d8u1sbgjs32c73ca5o1g-a.oregon-postgres.render.com/dse_db_fbj9"
-
-DATABASE_URL = os.environ.get("DATABASE_URL", LIVE_DATABASE_URL)
+# LIVE_DATABASE_URL = "postgresql://dse_db_fbj9_user:Yg208blo6zxHWLK77DkrL3AEcNSdMHpY@dpg-d8u1sbgjs32c73ca5o1g-a.oregon-postgres.render.com/dse_db_fbj9"
+# DATABASE_URL = os.environ.get("DATABASE_URL", LIVE_DATABASE_URL)
 
 DATABASES = {
-    'default': dj_database_url.parse(DATABASE_URL),
-    'students': dj_database_url.parse(DATABASE_URL)
+    'default': {
+        'ENGINE': 'django.db.backends.sqlite3',
+        'NAME': BASE_DIR / 'db.sqlite3',
+    },
+    'students': {
+        'ENGINE': 'django.db.backends.sqlite3',
+        'NAME': BASE_DIR / 'db.sqlite3',
+    }
 }
 
 # DATABASE_ROUTERS = ['dms_api.db_routers.StudentRouter']
@@ -154,6 +160,13 @@ REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': [
         'rest_framework.renderers.JSONRenderer',
         'rest_framework.renderers.BrowsableAPIRenderer',
+    ],
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.TokenAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ],
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
     ],
     'DEFAULT_PAGINATION_CLASS': 'dms_api.pagination.TolerantPageNumberPagination',
     'PAGE_SIZE': 5000,

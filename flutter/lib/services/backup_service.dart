@@ -1,0 +1,506 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:archive/archive_io.dart';
+import 'package:excel/excel.dart';
+import 'package:path_provider/path_provider.dart';
+import '../database/database_helper.dart';
+import 'excel_service.dart';
+import 'report_service.dart';
+
+class BackupResult {
+  final bool success;
+  final String backupFilePath;
+  final String message;
+
+  BackupResult({
+    required this.success,
+    required this.backupFilePath,
+    required this.message,
+  });
+}
+
+class RestoreResult {
+  final bool success;
+  final String message;
+
+  RestoreResult({required this.success, required this.message});
+}
+
+class BackupService {
+  final DatabaseHelper _dbHelper = DatabaseHelper.instance;
+
+  /// Creates a local compressed `.dsebackup` database archive
+  Future<BackupResult> createBackup() async {
+    try {
+      final db = await _dbHelper.database;
+      await db.execute('PRAGMA wal_checkpoint(FULL);');
+      final dbPath = await _dbHelper.getDatabasePath();
+      final dbFile = File(dbPath);
+
+      if (!await dbFile.exists()) {
+        return BackupResult(
+          success: false,
+          backupFilePath: '',
+          message: 'Database file not found at $dbPath.',
+        );
+      }
+
+      final archive = Archive();
+
+      // 1. Read SQLite file bytes
+      final dbBytes = await dbFile.readAsBytes();
+      archive.addFile(
+        ArchiveFile('dse_procurement.sqlite', dbBytes.length, dbBytes),
+      );
+
+      // 2. Create manifest.json
+      final manifest = {
+        'application': 'DSE Procurement & Distribution System',
+        'version': '1.0.0',
+        'created_at': DateTime.now().toIso8601String(),
+        'database_size_bytes': dbBytes.length,
+      };
+      final manifestBytes = utf8.encode(jsonEncode(manifest));
+      archive.addFile(
+        ArchiveFile(
+          'backup_manifest.json',
+          manifestBytes.length,
+          manifestBytes,
+        ),
+      );
+
+      // 3. Zip archive bytes
+      final ZipEncoder encoder = ZipEncoder();
+      final zipData = encoder.encode(archive);
+
+      if (zipData == null) {
+        return BackupResult(
+          success: false,
+          backupFilePath: '',
+          message: 'Failed to compress database archive.',
+        );
+      }
+
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
+      final dir = await getApplicationSupportDirectory();
+      final backupPath =
+          '${dir.path}${Platform.pathSeparator}dse_backup_$timestamp.dsebackup';
+
+      final backupFile = File(backupPath);
+      await backupFile.writeAsBytes(zipData);
+
+      return BackupResult(
+        success: true,
+        backupFilePath: backupPath,
+        message: 'Local database backup successfully created (.dsebackup).',
+      );
+    } catch (e) {
+      return BackupResult(
+        success: false,
+        backupFilePath: '',
+        message: 'Backup failed: $e',
+      );
+    }
+  }
+
+  /// Restores SQLite database from a `.dsebackup` file
+  Future<RestoreResult> restoreBackup(String dseBackupFilePath) async {
+    try {
+      final file = File(dseBackupFilePath);
+      if (!await file.exists()) {
+        return RestoreResult(
+          success: false,
+          message: 'Selected backup file does not exist.',
+        );
+      }
+
+      final bytes = await file.readAsBytes();
+      final archive = ZipDecoder().decodeBytes(bytes);
+
+      ArchiveFile? sqliteFile;
+      for (var f in archive.files) {
+        if (f.name == 'dse_procurement.sqlite') {
+          sqliteFile = f;
+          break;
+        }
+      }
+
+      if (sqliteFile == null) {
+        return RestoreResult(
+          success: false,
+          message:
+              'Invalid .dsebackup archive: Missing SQLite database stream.',
+        );
+      }
+
+      // Close active database connections
+      await _dbHelper.closeDatabase();
+
+      final dbPath = await _dbHelper.getDatabasePath();
+      final targetFile = File(dbPath);
+
+      final content = sqliteFile.content as List<int>;
+      await targetFile.writeAsBytes(content);
+
+      return RestoreResult(
+        success: true,
+        message: 'Database successfully restored from .dsebackup file.',
+      );
+    } catch (e) {
+      return RestoreResult(
+        success: false,
+        message: 'Restore operation failed: $e',
+      );
+    }
+  }
+
+  /// Exports full master application database to a multi-sheet Excel workbook (.xlsx)
+  Future<BackupResult> exportMasterDatabaseToExcel() async {
+    try {
+      final db = await _dbHelper.database;
+      final ayRes = await db.query('academic_years',
+          where: 'is_active = 1', limit: 1);
+      final activeAyId = ayRes.isNotEmpty ? (ayRes.first['id'] as int) : 1;
+
+      final reportService = ReportService();
+      final matrixReport = await reportService.generateSplittedMatrixReport(
+        activeAyId,
+        reportTitle: 'Uniform Distribution Management System | Admin DMS',
+        code: 'Official_DMS_Matrix',
+        includeUniformDetails: true,
+        includeTextbookDetails: true,
+        includeNotebookDetails: true,
+      );
+
+      final excel = Excel.createExcel();
+
+      // -----------------------------------------------------------------------
+      // Sheet 1: Official Statutory 18-Column DMS Matrix
+      // -----------------------------------------------------------------------
+      final Sheet matrixSheet = excel['Official_DMS_Matrix'];
+      excel.delete('Sheet1');
+      matrixSheet.appendRow([TextCellValue(matrixReport.title)]);
+      matrixSheet.appendRow(
+          matrixReport.headers.map((h) => TextCellValue(h)).toList());
+      for (var r in matrixReport.rows) {
+        final cellValues = <CellValue>[];
+        for (var c in r.cells) {
+          final str = c.trim();
+          final iVal = int.tryParse(str);
+          final dVal = double.tryParse(str);
+          if (iVal != null) {
+            cellValues.add(IntCellValue(iVal));
+          } else if (dVal != null) {
+            cellValues.add(DoubleCellValue(dVal));
+          } else {
+            cellValues.add(TextCellValue(str));
+          }
+        }
+        matrixSheet.appendRow(cellValues);
+      }
+
+      // -----------------------------------------------------------------------
+      // Sheet 2: Student Census Counts (Import Compatible Format)
+      // -----------------------------------------------------------------------
+      final Sheet censusSheet = excel['Student_Census_Counts'];
+      censusSheet.appendRow([
+        TextCellValue('Region Name'),
+        TextCellValue('Zone Name'),
+        TextCellValue('UDISE Code'),
+        TextCellValue('School Name'),
+        TextCellValue('Class Level'),
+        TextCellValue('SC Boys'),
+        TextCellValue('SC Girls'),
+        TextCellValue('OEBC Boys'),
+        TextCellValue('OEBC Girls'),
+        TextCellValue('Total Boys'),
+        TextCellValue('Total Girls'),
+        TextCellValue('Total Enrolled'),
+      ]);
+
+      const censusSql = '''
+        SELECT s.udise_code, s.name as school_name, z.name as zone_name, r.name as region_name,
+               cl.name as class_name, sc.id as sc_id, sc.boys_count, sc.girls_count
+        FROM student_counts sc
+        JOIN schools s ON sc.school_id = s.id
+        JOIN zones z ON s.zone_id = z.id
+        JOIN regions r ON z.region_id = r.id
+        JOIN class_levels cl ON sc.class_level_id = cl.id
+        WHERE sc.academic_year_id = ?
+        ORDER BY r.name ASC, z.name ASC, s.name ASC, cl.display_order ASC
+      ''';
+      final censusRes = await db.rawQuery(censusSql, [activeAyId]);
+      final castes = await db.query('caste_categories');
+      int? scCasteId;
+      int? oebcCasteId;
+      for (var c in castes) {
+        final code = (c['code'] as String).toUpperCase().trim();
+        if (code == 'SC') scCasteId = c['id'] as int;
+        if (code == 'OEBC') oebcCasteId = c['id'] as int;
+      }
+
+      for (var r in censusRes) {
+        final scTableId = r['sc_id'] as int;
+        final boys = r['boys_count'] as int;
+        final girls = r['girls_count'] as int;
+
+        int scB = 0, scG = 0, oebcB = 0, oebcG = 0;
+        final casteCounts = await db.query(
+          'caste_student_counts',
+          where: 'student_count_id = ?',
+          whereArgs: [scTableId],
+        );
+        for (var cc in casteCounts) {
+          final cId = cc['caste_category_id'] as int;
+          if (cId == scCasteId) {
+            scB = (cc['boys_count'] as int?) ?? 0;
+            scG = (cc['girls_count'] as int?) ?? 0;
+          } else if (cId == oebcCasteId) {
+            oebcB = (cc['boys_count'] as int?) ?? 0;
+            oebcG = (cc['girls_count'] as int?) ?? 0;
+          }
+        }
+
+        censusSheet.appendRow([
+          TextCellValue(r['region_name'] as String? ?? ''),
+          TextCellValue(r['zone_name'] as String? ?? ''),
+          TextCellValue(r['udise_code'] as String? ?? ''),
+          TextCellValue(r['school_name'] as String? ?? ''),
+          TextCellValue(r['class_name'] as String? ?? ''),
+          IntCellValue(scB),
+          IntCellValue(scG),
+          IntCellValue(oebcB),
+          IntCellValue(oebcG),
+          IntCellValue(boys),
+          IntCellValue(girls),
+          IntCellValue(boys + girls),
+        ]);
+      }
+
+      // -----------------------------------------------------------------------
+      // Sheet 3: Schools Directory (Import Compatible Format)
+      // -----------------------------------------------------------------------
+      final Sheet schoolsSheet = excel['Schools_Directory'];
+      schoolsSheet.appendRow([
+        TextCellValue('UDISE_CODE'),
+        TextCellValue('SCHOOL_NAME'),
+        TextCellValue('ZONE_CODE'),
+        TextCellValue('MANAGEMENT_TYPE'),
+        TextCellValue('HEADMASTER_NAME'),
+        TextCellValue('PHONE'),
+        TextCellValue('PINCODE'),
+        TextCellValue('UNIFORM_ENABLED'),
+        TextCellValue('UNIFORM_CLASSES'),
+        TextCellValue('NCERT_ENABLED'),
+        TextCellValue('NCERT_CLASSES'),
+        TextCellValue('SAMACHEER_ENABLED'),
+        TextCellValue('SAMACHEER_CLASSES'),
+        TextCellValue('CURSIVE_NOTEBOOK_ENABLED'),
+        TextCellValue('CURSIVE_NOTEBOOK_CLASSES'),
+        TextCellValue('EXERCISE_NOTEBOOK_ENABLED'),
+        TextCellValue('EXERCISE_NOTEBOOK_CLASSES'),
+      ]);
+
+      const schoolsSql = '''
+        SELECT s.*, z.code as zone_code,
+               b.uniform_enabled, b.uniform_classes,
+               b.ncert_enabled, b.ncert_classes,
+               b.samacheer_enabled, b.samacheer_classes,
+               b.cursive_notebook_enabled, b.cursive_notebook_classes,
+               b.exercise_notebook_enabled, b.exercise_notebook_classes
+        FROM schools s
+        JOIN zones z ON s.zone_id = z.id
+        LEFT JOIN school_benefit_settings b ON s.id = b.school_id
+        ORDER BY s.id ASC
+      ''';
+      final schoolsRes = await db.rawQuery(schoolsSql);
+
+      for (var s in schoolsRes) {
+        schoolsSheet.appendRow([
+          TextCellValue(s['udise_code'] as String? ?? ''),
+          TextCellValue(s['name'] as String? ?? ''),
+          TextCellValue(s['zone_code'] as String? ?? ''),
+          TextCellValue(s['management_type'] as String? ?? 'Government'),
+          TextCellValue(s['headmaster_name'] as String? ?? ''),
+          TextCellValue(s['phone'] as String? ?? ''),
+          TextCellValue(s['address'] as String? ?? ''),
+          IntCellValue(s['uniform_enabled'] as int? ?? 1),
+          TextCellValue(s['uniform_classes'] as String? ?? ''),
+          IntCellValue(s['ncert_enabled'] as int? ?? 1),
+          TextCellValue(s['ncert_classes'] as String? ?? ''),
+          IntCellValue(s['samacheer_enabled'] as int? ?? 1),
+          TextCellValue(s['samacheer_classes'] as String? ?? ''),
+          IntCellValue(s['cursive_notebook_enabled'] as int? ?? 1),
+          TextCellValue(s['cursive_notebook_classes'] as String? ?? ''),
+          IntCellValue(s['exercise_notebook_enabled'] as int? ?? 1),
+          TextCellValue(s['exercise_notebook_classes'] as String? ?? ''),
+        ]);
+      }
+
+      // -----------------------------------------------------------------------
+      // Sheet 4: Uniform Catalog
+      // -----------------------------------------------------------------------
+      try {
+        final Sheet uniformSheet = excel['Uniform_Catalog'];
+        uniformSheet.appendRow([
+          TextCellValue('Item Code'),
+          TextCellValue('Name'),
+          TextCellValue('Gender'),
+          TextCellValue('Class Range'),
+          TextCellValue('Fabric Meters / Set'),
+          TextCellValue('Stitching Charges (₹)'),
+        ]);
+        final uniforms = await db.query('uniform_items', orderBy: 'id ASC');
+        for (var u in uniforms) {
+          uniformSheet.appendRow([
+            TextCellValue(u['code'] as String? ?? ''),
+            TextCellValue(u['name'] as String? ?? ''),
+            TextCellValue(u['gender'] as String? ?? ''),
+            TextCellValue(u['class_range'] as String? ?? ''),
+            DoubleCellValue((u['fabric_meters'] as num?)?.toDouble() ?? 0.0),
+            DoubleCellValue((u['tailoring_cost'] as num?)?.toDouble() ?? 0.0),
+          ]);
+        }
+      } catch (_) {}
+
+      // -----------------------------------------------------------------------
+      // Sheet 5: Textbook Catalog
+      // -----------------------------------------------------------------------
+      try {
+        final Sheet textbookSheet = excel['Textbook_Catalog'];
+        textbookSheet.appendRow([
+          TextCellValue('Book Code'),
+          TextCellValue('Title'),
+          TextCellValue('Class Level'),
+          TextCellValue('Syllabus'),
+          TextCellValue('Subject'),
+          TextCellValue('Unit Price (₹)'),
+        ]);
+        final textbooks = await db.rawQuery('''
+          SELECT tb.*, cl.name as class_name
+          FROM textbooks tb
+          LEFT JOIN class_levels cl ON tb.class_level_id = cl.id
+          ORDER BY tb.id ASC
+        ''');
+        for (var tbItem in textbooks) {
+          textbookSheet.appendRow([
+            TextCellValue(tbItem['code'] as String? ?? ''),
+            TextCellValue(tbItem['name'] as String? ?? ''),
+            TextCellValue(tbItem['class_name'] as String? ?? ''),
+            TextCellValue(tbItem['syllabus'] as String? ?? ''),
+            TextCellValue(tbItem['subject'] as String? ?? ''),
+            DoubleCellValue((tbItem['rate'] as num?)?.toDouble() ?? 0.0),
+          ]);
+        }
+      } catch (_) {}
+
+      // -----------------------------------------------------------------------
+      // Sheet 6: Notebook Catalog
+      // -----------------------------------------------------------------------
+      try {
+        final Sheet notebookSheet = excel['Notebook_Catalog'];
+        notebookSheet.appendRow([
+          TextCellValue('Notebook Code'),
+          TextCellValue('Title'),
+          TextCellValue('Class Level'),
+          TextCellValue('Notebook Type'),
+          TextCellValue('Page Count'),
+          TextCellValue('Unit Price (₹)'),
+        ]);
+        final notebooks = await db.rawQuery('''
+          SELECT nb.*, cl.name as class_name
+          FROM notebook_items nb
+          LEFT JOIN class_levels cl ON nb.class_level_id = cl.id
+          ORDER BY nb.id ASC
+        ''');
+        for (var nbItem in notebooks) {
+          notebookSheet.appendRow([
+            TextCellValue(nbItem['code'] as String? ?? ''),
+            TextCellValue(nbItem['name'] as String? ?? ''),
+            TextCellValue(nbItem['class_name'] as String? ?? ''),
+            TextCellValue(nbItem['type'] as String? ?? ''),
+            IntCellValue(nbItem['page_count'] as int? ?? 80),
+            DoubleCellValue((nbItem['rate'] as num?)?.toDouble() ?? 0.0),
+          ]);
+        }
+      } catch (_) {}
+
+      // Save workbook file
+      final excelService = ExcelService();
+      final savePath = await excelService.saveExcelWithPicker(
+        excel,
+        'DSE_Master_Database_Backup.xlsx',
+      );
+
+      if (savePath.isEmpty) {
+        return BackupResult(
+          success: false,
+          backupFilePath: '',
+          message: 'Export canceled by user.',
+        );
+      }
+
+      return BackupResult(
+        success: true,
+        backupFilePath: savePath,
+        message: 'Master Excel backup successfully created (.xlsx).',
+      );
+    } catch (e) {
+      return BackupResult(
+        success: false,
+        backupFilePath: '',
+        message: 'Excel Export failed: $e',
+      );
+    }
+  }
+
+  /// Imports application state from an Excel backup workbook (.xlsx)
+  Future<RestoreResult> importMasterDatabaseFromExcel(String filePath) async {
+    try {
+      final file = File(filePath);
+      if (!await file.exists()) {
+        return RestoreResult(
+          success: false,
+          message: 'Selected Excel file does not exist.',
+        );
+      }
+
+      final db = await _dbHelper.database;
+      final ayRes = await db.query('academic_years',
+          where: 'is_active = 1', limit: 1);
+      final activeAyId = ayRes.isNotEmpty ? (ayRes.first['id'] as int) : 1;
+
+      final excelService = ExcelService();
+
+      // 1. Import Schools from Excel
+      final schoolRes = await excelService.importSchoolsFromExcel(filePath);
+
+      // 2. Import Student Counts from Excel
+      final countRes = await excelService.importStudentCountsFromExcel(
+        filePath: filePath,
+        academicYearId: activeAyId,
+      );
+
+      final totalRows =
+          schoolRes.totalRowsProcessed + countRes.totalRowsProcessed;
+
+      if (totalRows == 0) {
+        return RestoreResult(
+          success: false,
+          message: 'No readable data rows found in the selected Excel file.',
+        );
+      }
+
+      return RestoreResult(
+        success: true,
+        message:
+            'Multi-Sheet Excel Data Imported Successfully!\n• Schools Processed: ${schoolRes.totalRowsProcessed} (${schoolRes.rowsInsertedOrUpdated} updated/inserted)\n• Student Census Records Processed: ${countRes.totalRowsProcessed} (${countRes.rowsInsertedOrUpdated} updated)',
+      );
+    } catch (e) {
+      return RestoreResult(
+        success: false,
+        message: 'Excel Import failed: $e',
+      );
+    }
+  }
+}

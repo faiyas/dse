@@ -48,3 +48,13 @@ backend/env/
 
 # Validation reports
 backend/validation_report.json
+
+.vercel
+
+# Flutter and Dart
+**/build/
+**/.dart_tool/
+**/.flutter-plugins-dependencies
+**/windows/flutter/ephemeral/
+*.zip
+*.pdb

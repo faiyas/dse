@@ -4,11 +4,13 @@ import { AppContext } from '../context/AppContext';
 import {
   LayoutDashboard, Map, MapPin, School, Users,
   Shirt, Settings, Coins, FileText, BookOpen, Layers,
-  ChevronLeft, ChevronRight, Menu, X, Table, CheckSquare, BookMarked
+  ChevronLeft, ChevronRight, Menu, X, Table, CheckSquare, BookMarked, ShieldCheck, LogOut, Calendar
 } from 'lucide-react';
+import { AuthContext } from '../context/AuthContext';
 
 const AdminLayout = ({ children, title, section = 'admin' }) => {
   const { regions, zones, schools, studentCounts, loading, academicYears, selectedYearId, changeAcademicYear } = useContext(AppContext);
+  const { logout } = useContext(AuthContext);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -50,6 +52,8 @@ const AdminLayout = ({ children, title, section = 'admin' }) => {
       backLink: null,
       items: [
         { name: 'Dashboard',          path: '/admin/dashboard', icon: LayoutDashboard },
+        { name: 'Academic Years',     path: '/admin/academic-years', icon: Calendar },
+        { name: 'User Management',    path: '/admin/users',     icon: ShieldCheck },
         { name: 'Region Management',  path: '/admin/regions',   icon: Map },
         { name: 'Zone Management',    path: '/admin/zones',     icon: MapPin },
         { name: 'School Management',  path: '/admin/schools',   icon: School },
@@ -73,6 +77,7 @@ const AdminLayout = ({ children, title, section = 'admin' }) => {
         { name: 'Item Master',        path: '/uniform/items',     icon: Shirt },
         { name: 'Configuration',      path: '/uniform/configs',   icon: Settings },
         { name: 'Tailoring Costs',    path: '/uniform/costs',     icon: Coins },
+        { name: 'Distribution',       path: '/uniform/distribution', icon: CheckSquare },
         { name: 'Reports',            path: '/uniform/reports',   icon: FileText },
       ],
     },
@@ -259,6 +264,7 @@ const AdminLayout = ({ children, title, section = 'admin' }) => {
               { name: 'Dashboard',          path: '/notebooks/ncert/dashboard',    icon: LayoutDashboard },
               { name: 'Item Master',        path: '/notebooks/ncert/items',        icon: BookMarked },
               { name: 'Configuration',      path: '/notebooks/ncert/configs',      icon: Settings },
+              { name: 'Distribution',       path: '/notebooks/ncert/distribution', icon: CheckSquare },
               { name: 'Reports',            path: '/notebooks/ncert/reports',      icon: FileText },
             ].map(item => {
               const Icon = item.icon;
@@ -284,6 +290,7 @@ const AdminLayout = ({ children, title, section = 'admin' }) => {
               { name: 'Dashboard',            path: '/notebooks/samacheer/dashboard',  icon: LayoutDashboard },
               { name: 'Item Master',          path: '/notebooks/samacheer/items',      icon: BookMarked },
               { name: 'Configuration',        path: '/notebooks/samacheer/configs',    icon: Settings },
+              { name: 'Distribution',         path: '/notebooks/samacheer/distribution', icon: CheckSquare },
               { name: 'Reports',              path: '/notebooks/samacheer/reports',    icon: FileText },
             ].map(item => {
               const Icon = item.icon;
@@ -318,15 +325,18 @@ const AdminLayout = ({ children, title, section = 'admin' }) => {
         )}
 
 
-        <div className="sidebar-footer">
-          <NavLink to="/" className="portal-back-link">← Change Workspace</NavLink>
-          <div>Logged in as Admin</div>
-          <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '4px', borderTop: '1px solid var(--border-color)', paddingTop: '8px' }}>
-            <a href="http://127.0.0.1:8000/admin/" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline', fontSize: '10px' }}>System Admin Site</a>
-            <a href="http://127.0.0.1:8000/uniform-admin/" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline', fontSize: '10px', color: 'var(--accent-rose)' }}>Uniform Admin Site</a>
-            <a href="http://127.0.0.1:8000/textbook-admin/" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline', fontSize: '10px', color: 'var(--accent-teal)' }}>Textbook Admin Site</a>
+        <div className="sidebar-footer" style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <button onClick={logout} style={{ width: '100%', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', cursor: 'pointer', padding: '12px', fontSize: '13px', fontWeight: '600', borderRadius: '10px', transition: 'all 0.2s ease' }} onMouseOver={(e) => { e.currentTarget.style.background = 'rgba(239, 68, 68, 0.15)' }} onMouseOut={(e) => { e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)' }}>
+            <LogOut size={16} /> Logout Securely
+          </button>
+          
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: '16px' }}>
+            <a href="http://127.0.0.1:8000/admin/" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none', fontSize: '11px', color: '#64748b', fontWeight: '500' }}>→ Django System Admin</a>
+            <a href="http://127.0.0.1:8000/uniform-admin/" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none', fontSize: '11px', color: '#db2777', fontWeight: '500' }}>→ Uniform Backend</a>
+            <a href="http://127.0.0.1:8000/textbook-admin/" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none', fontSize: '11px', color: '#0d9488', fontWeight: '500' }}>→ Textbook Backend</a>
           </div>
-          <div style={{ marginTop: '4px', fontSize: '10px', color: 'var(--text-muted)' }}>
+          
+          <div style={{ fontSize: '10px', color: '#94a3b8', textAlign: 'center', marginTop: '4px' }}>
             v1.0.0 • SQLite REST Sync
           </div>
         </div>

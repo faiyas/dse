@@ -247,13 +247,15 @@ export const formatCurrency = (amount) => {
 /**
  * Calculates textbook requirements and distributions school-wise
  */
-export const calculateSchoolTextbooks = (school, studentCounts, textbooks, distributions) => {
+export const calculateSchoolTextbooks = (school, studentCounts, textbooks, distributions, casteCategories = []) => {
   const schoolCounts = studentCounts.filter(sc => sc.schoolId === school.id);
   const schoolDists = distributions.filter(d => d.schoolId === school.id);
 
   let totalTarget = 0;
   let totalOldStock = 0;
   let totalDistributed = 0;
+  let totalScDistributed = 0;
+  let totalOebcDistributed = 0;
   let totalAvailable = 0;
   let totalNetRequirement = 0;
   let totalPending = 0;
@@ -265,22 +267,36 @@ export const calculateSchoolTextbooks = (school, studentCounts, textbooks, distr
   let totalPendingCost = 0;
 
   const booksReport = textbooks.map(tb => {
-    const classCount = schoolCounts.find(sc => sc.classId === tb.classId) || { boysCount: 0, girlsCount: 0 };
-    const targetBoys = classCount.boysCount;
-    const targetGirls = classCount.girlsCount;
-    const targetTotal = targetBoys + targetGirls;
+    const classCount = schoolCounts.find(sc => sc.classId === tb.classId) || {};
+    let targetSc = 0;
+    let targetOebc = 0;
+    
+    if (classCount && classCount.casteCounts) {
+      Object.keys(classCount.casteCounts).forEach(casteId => {
+        const casteName = casteCategories.find(c => c.id === parseInt(casteId))?.name?.toUpperCase() || '';
+        const casteData = classCount.casteCounts[casteId];
+        const casteTotal = (casteData.boysCount || 0) + (casteData.girlsCount || 0);
+        if (casteName.includes('SC')) {
+          targetSc += casteTotal;
+        } else if (casteName.includes('OEBC')) {
+          targetOebc += casteTotal;
+        }
+      });
+    }
 
-    const dist = schoolDists.find(d => d.textbookId === tb.id) || { boysCount: 0, girlsCount: 0 };
+    const targetTotal = targetSc + targetOebc;
+
+    const dist = schoolDists.find(d => d.textbookId === tb.id) || { scCount: 0, oebcCount: 0 };
     const oldStock = dist.oldStock || 0;
-    const distributedBoys = dist.boysCount;
-    const distributedGirls = dist.girlsCount;
-    const distributedTotal = distributedBoys + distributedGirls;
+    const distributedSc = dist.scCount || 0;
+    const distributedOebc = dist.oebcCount || 0;
+    const distributedTotal = distributedSc + distributedOebc;
     const availableTotal = oldStock + distributedTotal;
     const netRequirement = Math.max(0, targetTotal - oldStock);
 
     const pendingTotal = Math.max(0, targetTotal - availableTotal);
-    const pendingBoys = Math.min(Math.max(0, targetBoys - distributedBoys), pendingTotal);
-    const pendingGirls = Math.max(0, pendingTotal - pendingBoys);
+    const pendingSc = Math.min(Math.max(0, targetSc - distributedSc), pendingTotal);
+    const pendingOebc = Math.max(0, pendingTotal - pendingSc);
 
     const rate = parseFloat(tb.rate) || 0;
     const targetCost = targetTotal * rate;
@@ -292,6 +308,8 @@ export const calculateSchoolTextbooks = (school, studentCounts, textbooks, distr
     totalTarget += targetTotal;
     totalOldStock += oldStock;
     totalDistributed += distributedTotal;
+    totalScDistributed += distributedSc;
+    totalOebcDistributed += distributedOebc;
     totalAvailable += availableTotal;
     totalNetRequirement += netRequirement;
     totalPending += pendingTotal;
@@ -310,17 +328,17 @@ export const calculateSchoolTextbooks = (school, studentCounts, textbooks, distr
       classId: tb.classId,
       subject: tb.subject,
       medium: tb.medium,
-      targetBoys,
-      targetGirls,
+      targetSc,
+      targetOebc,
       targetTotal,
       oldStock,
-      distributedBoys,
-      distributedGirls,
+      distributedSc,
+      distributedOebc,
       distributedTotal,
       availableTotal,
       netRequirement,
-      pendingBoys,
-      pendingGirls,
+      pendingSc,
+      pendingOebc,
       pendingTotal,
       rate,
       targetCost,
@@ -339,6 +357,8 @@ export const calculateSchoolTextbooks = (school, studentCounts, textbooks, distr
     totalTarget,
     totalOldStock,
     totalDistributed,
+    totalScDistributed,
+    totalOebcDistributed,
     totalAvailable,
     totalNetRequirement,
     totalPending,
@@ -353,12 +373,14 @@ export const calculateSchoolTextbooks = (school, studentCounts, textbooks, distr
 /**
  * Aggregates textbook reports for a Zone
  */
-export const calculateZoneTextbooks = (zone, schools, studentCounts, textbooks, distributions) => {
+export const calculateZoneTextbooks = (zone, schools, studentCounts, textbooks, distributions, casteCategories = []) => {
   const zoneSchools = schools.filter(s => s.zoneId === zone.id);
   
   let totalTarget = 0;
   let totalOldStock = 0;
   let totalDistributed = 0;
+  let totalScDistributed = 0;
+  let totalOebcDistributed = 0;
   let totalAvailable = 0;
   let totalNetRequirement = 0;
   let totalPending = 0;
@@ -379,17 +401,17 @@ export const calculateZoneTextbooks = (zone, schools, studentCounts, textbooks, 
       classId: tb.classId,
       subject: tb.subject,
       medium: tb.medium,
-      targetBoys: 0,
-      targetGirls: 0,
+      targetSc: 0,
+      targetOebc: 0,
       targetTotal: 0,
       oldStock: 0,
-      distributedBoys: 0,
-      distributedGirls: 0,
+      distributedSc: 0,
+      distributedOebc: 0,
       distributedTotal: 0,
       availableTotal: 0,
       netRequirement: 0,
-      pendingBoys: 0,
-      pendingGirls: 0,
+      pendingSc: 0,
+      pendingOebc: 0,
       pendingTotal: 0,
       rate: parseFloat(tb.rate) || 0,
       targetCost: 0,
@@ -401,10 +423,12 @@ export const calculateZoneTextbooks = (zone, schools, studentCounts, textbooks, 
   });
 
   zoneSchools.forEach(school => {
-    const sReport = calculateSchoolTextbooks(school, studentCounts, textbooks, distributions);
+    const sReport = calculateSchoolTextbooks(school, studentCounts, textbooks, distributions, casteCategories);
     totalTarget += sReport.totalTarget;
     totalOldStock += sReport.totalOldStock;
     totalDistributed += sReport.totalDistributed;
+    totalScDistributed += sReport.totalScDistributed;
+    totalOebcDistributed += sReport.totalOebcDistributed;
     totalAvailable += sReport.totalAvailable;
     totalNetRequirement += sReport.totalNetRequirement;
     totalPending += sReport.totalPending;
@@ -417,17 +441,17 @@ export const calculateZoneTextbooks = (zone, schools, studentCounts, textbooks, 
 
     sReport.books.forEach(b => {
       if (booksMap[b.id]) {
-        booksMap[b.id].targetBoys += b.targetBoys;
-        booksMap[b.id].targetGirls += b.targetGirls;
+        booksMap[b.id].targetSc += b.targetSc;
+        booksMap[b.id].targetOebc += b.targetOebc;
         booksMap[b.id].targetTotal += b.targetTotal;
         booksMap[b.id].oldStock += b.oldStock;
-        booksMap[b.id].distributedBoys += b.distributedBoys;
-        booksMap[b.id].distributedGirls += b.distributedGirls;
+        booksMap[b.id].distributedSc += b.distributedSc;
+        booksMap[b.id].distributedOebc += b.distributedOebc;
         booksMap[b.id].distributedTotal += b.distributedTotal;
         booksMap[b.id].availableTotal += b.availableTotal;
         booksMap[b.id].netRequirement += b.netRequirement;
-        booksMap[b.id].pendingBoys += b.pendingBoys;
-        booksMap[b.id].pendingGirls += b.pendingGirls;
+        booksMap[b.id].pendingSc += b.pendingSc;
+        booksMap[b.id].pendingOebc += b.pendingOebc;
         booksMap[b.id].pendingTotal += b.pendingTotal;
 
         booksMap[b.id].targetCost += b.targetCost;
@@ -447,6 +471,8 @@ export const calculateZoneTextbooks = (zone, schools, studentCounts, textbooks, 
     totalTarget,
     totalOldStock,
     totalDistributed,
+    totalScDistributed,
+    totalOebcDistributed,
     totalAvailable,
     totalNetRequirement,
     totalPending,
@@ -461,7 +487,7 @@ export const calculateZoneTextbooks = (zone, schools, studentCounts, textbooks, 
 /**
  * Aggregates textbook reports for a Region
  */
-export const calculateRegionTextbooks = (region, zones, schools, studentCounts, textbooks, distributions) => {
+export const calculateRegionTextbooks = (region, zones, schools, studentCounts, textbooks, distributions, casteCategories = []) => {
   const regionZones = zones.filter(z => z.regionId === region.id);
   const regionZoneIds = regionZones.map(z => z.id);
   const regionSchools = schools.filter(s => regionZoneIds.includes(s.zoneId));
@@ -469,6 +495,8 @@ export const calculateRegionTextbooks = (region, zones, schools, studentCounts, 
   let totalTarget = 0;
   let totalOldStock = 0;
   let totalDistributed = 0;
+  let totalScDistributed = 0;
+  let totalOebcDistributed = 0;
   let totalAvailable = 0;
   let totalNetRequirement = 0;
   let totalPending = 0;
@@ -489,17 +517,17 @@ export const calculateRegionTextbooks = (region, zones, schools, studentCounts, 
       classId: tb.classId,
       subject: tb.subject,
       medium: tb.medium,
-      targetBoys: 0,
-      targetGirls: 0,
+      targetSc: 0,
+      targetOebc: 0,
       targetTotal: 0,
       oldStock: 0,
-      distributedBoys: 0,
-      distributedGirls: 0,
+      distributedSc: 0,
+      distributedOebc: 0,
       distributedTotal: 0,
       availableTotal: 0,
       netRequirement: 0,
-      pendingBoys: 0,
-      pendingGirls: 0,
+      pendingSc: 0,
+      pendingOebc: 0,
       pendingTotal: 0,
       rate: parseFloat(tb.rate) || 0,
       targetCost: 0,
@@ -511,10 +539,12 @@ export const calculateRegionTextbooks = (region, zones, schools, studentCounts, 
   });
 
   regionZones.forEach(zone => {
-    const zReport = calculateZoneTextbooks(zone, schools, studentCounts, textbooks, distributions);
+    const zReport = calculateZoneTextbooks(zone, schools, studentCounts, textbooks, distributions, casteCategories);
     totalTarget += zReport.totalTarget;
     totalOldStock += zReport.totalOldStock;
     totalDistributed += zReport.totalDistributed;
+    totalScDistributed += zReport.totalScDistributed;
+    totalOebcDistributed += zReport.totalOebcDistributed;
     totalAvailable += zReport.totalAvailable;
     totalNetRequirement += zReport.totalNetRequirement;
     totalPending += zReport.totalPending;
@@ -527,17 +557,17 @@ export const calculateRegionTextbooks = (region, zones, schools, studentCounts, 
 
     zReport.books.forEach(b => {
       if (booksMap[b.id]) {
-        booksMap[b.id].targetBoys += b.targetBoys;
-        booksMap[b.id].targetGirls += b.targetGirls;
+        booksMap[b.id].targetSc += b.targetSc;
+        booksMap[b.id].targetOebc += b.targetOebc;
         booksMap[b.id].targetTotal += b.targetTotal;
         booksMap[b.id].oldStock += b.oldStock;
-        booksMap[b.id].distributedBoys += b.distributedBoys;
-        booksMap[b.id].distributedGirls += b.distributedGirls;
+        booksMap[b.id].distributedSc += b.distributedSc;
+        booksMap[b.id].distributedOebc += b.distributedOebc;
         booksMap[b.id].distributedTotal += b.distributedTotal;
         booksMap[b.id].availableTotal += b.availableTotal;
         booksMap[b.id].netRequirement += b.netRequirement;
-        booksMap[b.id].pendingBoys += b.pendingBoys;
-        booksMap[b.id].pendingGirls += b.pendingGirls;
+        booksMap[b.id].pendingSc += b.pendingSc;
+        booksMap[b.id].pendingOebc += b.pendingOebc;
         booksMap[b.id].pendingTotal += b.pendingTotal;
 
         booksMap[b.id].targetCost += b.targetCost;
@@ -557,6 +587,8 @@ export const calculateRegionTextbooks = (region, zones, schools, studentCounts, 
     totalTarget,
     totalOldStock,
     totalDistributed,
+    totalScDistributed,
+    totalOebcDistributed,
     totalAvailable,
     totalNetRequirement,
     totalPending,
@@ -571,10 +603,12 @@ export const calculateRegionTextbooks = (region, zones, schools, studentCounts, 
 /**
  * Aggregates overall textbook reports
  */
-export const calculateOverallTextbooks = (regions, zones, schools, studentCounts, textbooks, distributions) => {
+export const calculateOverallTextbooks = (regions, zones, schools, studentCounts, textbooks, distributions, casteCategories = []) => {
   let totalTarget = 0;
   let totalOldStock = 0;
   let totalDistributed = 0;
+  let totalScDistributed = 0;
+  let totalOebcDistributed = 0;
   let totalAvailable = 0;
   let totalNetRequirement = 0;
   let totalPending = 0;
@@ -605,17 +639,17 @@ export const calculateOverallTextbooks = (regions, zones, schools, studentCounts
       classId: tb.classId,
       subject: tb.subject,
       medium: tb.medium,
-      targetBoys: 0,
-      targetGirls: 0,
+      targetSc: 0,
+      targetOebc: 0,
       targetTotal: 0,
       oldStock: 0,
-      distributedBoys: 0,
-      distributedGirls: 0,
+      distributedSc: 0,
+      distributedOebc: 0,
       distributedTotal: 0,
       availableTotal: 0,
       netRequirement: 0,
-      pendingBoys: 0,
-      pendingGirls: 0,
+      pendingSc: 0,
+      pendingOebc: 0,
       pendingTotal: 0,
       rate: parseFloat(tb.rate) || 0,
       targetCost: 0,
@@ -627,10 +661,12 @@ export const calculateOverallTextbooks = (regions, zones, schools, studentCounts
   });
 
   regions.forEach(region => {
-    const rReport = calculateRegionTextbooks(region, zones, schools, studentCounts, textbooks, distributions);
+    const rReport = calculateRegionTextbooks(region, zones, schools, studentCounts, textbooks, distributions, casteCategories);
     totalTarget += rReport.totalTarget;
     totalOldStock += rReport.totalOldStock;
     totalDistributed += rReport.totalDistributed;
+    totalScDistributed += rReport.totalScDistributed;
+    totalOebcDistributed += rReport.totalOebcDistributed;
     totalAvailable += rReport.totalAvailable;
     totalNetRequirement += rReport.totalNetRequirement;
     totalPending += rReport.totalPending;
@@ -643,17 +679,17 @@ export const calculateOverallTextbooks = (regions, zones, schools, studentCounts
 
     rReport.books.forEach(b => {
       if (booksMap[b.id]) {
-        booksMap[b.id].targetBoys += b.targetBoys;
-        booksMap[b.id].targetGirls += b.targetGirls;
+        booksMap[b.id].targetSc += b.targetSc;
+        booksMap[b.id].targetOebc += b.targetOebc;
         booksMap[b.id].targetTotal += b.targetTotal;
         booksMap[b.id].oldStock += b.oldStock;
-        booksMap[b.id].distributedBoys += b.distributedBoys;
-        booksMap[b.id].distributedGirls += b.distributedGirls;
+        booksMap[b.id].distributedSc += b.distributedSc;
+        booksMap[b.id].distributedOebc += b.distributedOebc;
         booksMap[b.id].distributedTotal += b.distributedTotal;
         booksMap[b.id].availableTotal += b.availableTotal;
         booksMap[b.id].netRequirement += b.netRequirement;
-        booksMap[b.id].pendingBoys += b.pendingBoys;
-        booksMap[b.id].pendingGirls += b.pendingGirls;
+        booksMap[b.id].pendingSc += b.pendingSc;
+        booksMap[b.id].pendingOebc += b.pendingOebc;
         booksMap[b.id].pendingTotal += b.pendingTotal;
 
         booksMap[b.id].targetCost += b.targetCost;
@@ -670,6 +706,8 @@ export const calculateOverallTextbooks = (regions, zones, schools, studentCounts
     totalTarget,
     totalOldStock,
     totalDistributed,
+    totalScDistributed,
+    totalOebcDistributed,
     totalAvailable,
     totalNetRequirement,
     totalPending,

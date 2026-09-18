@@ -14,7 +14,7 @@ class ExcelTemplateGenerator:
     """Generate Excel templates for bulk data import"""
     
     @staticmethod
-    def create_template(sheet_name, columns, instructions=None):
+    def create_template(sheet_name, columns, instructions=None, data_rows=None):
         """
         Create an Excel template with headers and instructions
         
@@ -50,6 +50,10 @@ class ExcelTemplateGenerator:
             cell.fill = header_fill
             cell.alignment = Alignment(horizontal='center', vertical='center')
             cell.border = thin_border
+            
+        if data_rows:
+            for row in data_rows:
+                ws.append(row)
         
         # Auto-adjust column widths
         for column in ws.columns:
@@ -152,11 +156,26 @@ class ExcelParser:
             if df.empty:
                 return None, "The uploaded file contains no data rows"
             
-            # Validate columns
-            df_columns = set(df.columns)
+            # Validate columns with flexible asterisk matching
+            df_columns = list(df.columns)
+            expected_list = list(expected_columns)
+            
+            # Create a mapping from expected normalized name -> original expected name
+            norm_expected = {col.replace('*', '').strip(): col for col in expected_list}
+            
+            # Map actual dataframe columns to expected names if they match without asterisks
+            rename_map = {}
+            for col in df_columns:
+                norm_col = col.replace('*', '').strip()
+                if norm_col in norm_expected:
+                    rename_map[col] = norm_expected[norm_col]
+            
+            # Rename the dataframe columns so they exactly match what the backend expects
+            df = df.rename(columns=rename_map)
+            df_columns_set = set(df.columns)
             expected_set = set(expected_columns)
             
-            missing_cols = expected_set - df_columns
+            missing_cols = expected_set - df_columns_set
             if missing_cols:
                 return None, f"Missing required columns: {', '.join(missing_cols)}"
             
@@ -169,8 +188,9 @@ class ExcelParser:
             # Strip whitespace from string columns
             for col in df.columns:
                 if df[col].dtype == 'object':
-                    df[col] = df[col].astype(str).str.strip()
-            
+                    # Convert to string and handle 'nan' from pd.NA or np.nan
+                    df[col] = df[col].astype(str).str.strip().replace('nan', '')
+                    
             return df, None
             
         except Exception as e:

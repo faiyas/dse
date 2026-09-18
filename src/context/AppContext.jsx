@@ -1,5 +1,6 @@
-import React, { createContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useState, useEffect, useCallback, useContext } from 'react';
 import { api } from '../services/endpoints';
+import { AuthContext } from './AuthContext';
 
 export const AppContext = createContext();
 
@@ -37,7 +38,8 @@ export const AppProvider = ({ children }) => {
   const [schoolBenefitSettings, setSchoolBenefitSettings] = useState([]);
   const [benefitClassConfigurations, setBenefitClassConfigurations] = useState([]);
   const [allocatedBudgets, setAllocatedBudgets] = useState({
-    uniform: 0,
+    clothBudget: 0,
+    stitchingBudget: 0,
     ncertBooks: 0,
     samacheerBooks: 0,
     ncertNotes: 0,
@@ -45,9 +47,11 @@ export const AppProvider = ({ children }) => {
   });
 
   const [loading, setLoading] = useState(true);
+  const { token } = useContext(AuthContext);
 
   // --- Data Loader ---
   const refreshData = useCallback(async (forcedYearId) => {
+    if (!token) return;
     try {
       const unwrap = (data) => {
         if (!data) return [];
@@ -151,7 +155,8 @@ export const AppProvider = ({ children }) => {
       if (globalBudgetsList.length > 0) {
         const gb = globalBudgetsList[0];
         setAllocatedBudgets({
-          uniform: parseFloat(gb.uniform_budget) || 0,
+          clothBudget: parseFloat(gb.cloth_budget) || 0,
+          stitchingBudget: parseFloat(gb.stitching_budget) || 0,
           ncertBooks: parseFloat(gb.ncert_books_budget) || 0,
           samacheerBooks: parseFloat(gb.samacheer_books_budget) || 0,
           ncertNotes: parseFloat(gb.ncert_notes_budget) || 0,
@@ -160,7 +165,8 @@ export const AppProvider = ({ children }) => {
         });
       } else {
         setAllocatedBudgets({
-          uniform: 0,
+          clothBudget: 0,
+          stitchingBudget: 0,
           ncertBooks: 0,
           samacheerBooks: 0,
           ncertNotes: 0,
@@ -170,29 +176,28 @@ export const AppProvider = ({ children }) => {
     } catch (e) {
       console.error("Error refreshing application data from Django REST API:", e);
     }
-  }, [selectedYearId]);
+  }, [selectedYearId, token]);
 
   // Method to handle changing academic year
   const changeAcademicYear = async (yearId) => {
     setSelectedYearId(yearId);
     setLoading(true);
+    try {
+      await api.setAcademicYearActive(yearId);
+    } catch (e) {
+      console.error("Failed to mark academic year active:", e);
+    }
     await refreshData(yearId);
     setLoading(false);
   };
 
-  // Mount guard to run initLoad only once
-  const hasLoaded = useRef(false);
-
   useEffect(() => {
-    if (hasLoaded.current) return;
-    hasLoaded.current = true;
-    const initLoad = async () => {
-      setLoading(true);
-      await refreshData();
+    if (token) {
+      refreshData().finally(() => setLoading(false));
+    } else {
       setLoading(false);
-    };
-    initLoad();
-  }, [refreshData]);
+    }
+  }, [refreshData, token]);
 
   // --- CRUD Operations linked to endpoints ---
 
@@ -204,7 +209,8 @@ export const AppProvider = ({ children }) => {
       }
       const dataToSave = {
         academicYearId: selectedYearId,
-        uniform_budget: budgetData.uniform,
+        cloth_budget: budgetData.clothBudget,
+        stitching_budget: budgetData.stitchingBudget,
         ncert_books_budget: budgetData.ncertBooks,
         samacheer_books_budget: budgetData.samacheerBooks,
         ncert_notes_budget: budgetData.ncertNotes,
@@ -306,33 +312,6 @@ export const AppProvider = ({ children }) => {
     }
   };
 
-  // Caste Categories
-  const addCasteCategory = async (name) => {
-    try {
-      await api.createCaste(name);
-      await refreshData();
-    } catch (e) {
-      console.error("API error adding caste:", e);
-    }
-  };
-
-  const updateCasteCategory = async (id, name) => {
-    try {
-      await api.updateCaste(id, name);
-      await refreshData();
-    } catch (e) {
-      console.error("API error updating caste:", e);
-    }
-  };
-
-  const deleteCasteCategory = async (id) => {
-    try {
-      await api.deleteCaste(id);
-      await refreshData();
-    } catch (e) {
-      console.error("API error deleting caste:", e);
-    }
-  };
 
   // Uniform Items
   const addUniformItem = async (item) => {
@@ -462,9 +441,17 @@ export const AppProvider = ({ children }) => {
   };
 
   // Notebook Configurations
-  const saveNotebookConfiguration = async (curriculum, classId, gender, items) => {
+  const saveNotebookConfiguration = async (curriculum, classId, rows) => {
     try {
-      await api.saveNotebookConfig({ curriculum, classId, gender, items });
+      const payload = {
+        curriculum,
+        classId,
+        items: rows.map(r => ({
+          notebookItemId: parseInt(r.notebookItemId),
+          quantity: parseInt(r.quantity)
+        }))
+      };
+      await api.saveNotebookConfig(payload);
       await refreshData();
     } catch (e) {
       console.error("API error saving notebook configuration:", e);
@@ -479,6 +466,17 @@ export const AppProvider = ({ children }) => {
       await refreshData();
     } catch (e) {
       console.error("API error saving notebook distribution:", e);
+    }
+  };
+
+  const saveUniformDistribution = async (data) => {
+    try {
+      await api.saveUniformDistribution({ ...data, academicYearId: selectedYearId });
+      await refreshData();
+      return true;
+    } catch (err) {
+      console.error('Failed to save uniform distribution', err);
+      return false;
     }
   };
 
@@ -539,7 +537,7 @@ export const AppProvider = ({ children }) => {
       addRegion, updateRegion, deleteRegion,
       addZone, updateZone, deleteZone,
       addSchool, updateSchool, deleteSchool,
-      addCasteCategory, updateCasteCategory, deleteCasteCategory,
+      
       addUniformItem, updateUniformItem, deleteUniformItem,
       saveUniformConfiguration,
       updateTailoringCost,
@@ -549,6 +547,7 @@ export const AppProvider = ({ children }) => {
       addNotebookItem, updateNotebookItem, deleteNotebookItem,
       saveNotebookConfiguration,
       saveNotebookDistribution,
+      saveUniformDistribution,
       updateSchoolBenefitSettings,
       saveBenefitClassConfig,
       changeAcademicYear,

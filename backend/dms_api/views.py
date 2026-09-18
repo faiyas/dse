@@ -1,5 +1,6 @@
-from rest_framework import viewsets
+from rest_framework import viewsets, permissions
 from rest_framework.views import APIView
+from django.contrib.auth.models import User
 from rest_framework.response import Response
 from rest_framework import status
 import pandas as pd
@@ -25,8 +26,34 @@ from .serializers import (
     UniformRequirementSerializer, TextbookRequirementSerializer,
     SchoolCurriculumSerializer, NotebookItemSerializer, NotebookConfigurationSerializer,
     NotebookConfigurationItemSerializer, NotebookDistributionSerializer, NotebookRequirementSerializer,
-    SchoolBenefitSettingsSerializer, BenefitClassConfigurationSerializer, GlobalBudgetSerializer
+    SchoolBenefitSettingsSerializer, BenefitClassConfigurationSerializer, GlobalBudgetSerializer,
+    UserSerializer
 )
+
+class UserViewSet(viewsets.ModelViewSet):
+    queryset = User.objects.all().order_by('-date_joined')
+    serializer_class = UserSerializer
+    permission_classes = [permissions.IsAdminUser]
+
+class CreateAdminView(APIView):
+    permission_classes = [permissions.IsAdminUser]
+    
+    def post(self, request):
+        serializer = UserSerializer(data=request.data)
+        if serializer.is_valid():
+            user = serializer.save(is_staff=True, is_superuser=True)
+            return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+class CreateUserView(APIView):
+    permission_classes = [permissions.IsAdminUser]
+    
+    def post(self, request):
+        serializer = UserSerializer(data=request.data)
+        if serializer.is_valid():
+            user = serializer.save(is_staff=False, is_superuser=False)
+            return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 class ClassLevelViewSet(viewsets.ModelViewSet):
     queryset = ClassLevel.objects.all().order_by('order')
@@ -97,6 +124,8 @@ class TailoringCostViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = TailoringCost.objects.select_related('class_level', 'gender', 'item')
         academic_year_id = self.request.query_params.get('academic_year_id')
+        if academic_year_id in ('undefined', 'null', ''):
+            academic_year_id = None
         if academic_year_id:
             qs = qs.filter(academic_year_id=academic_year_id)
         else:
@@ -117,6 +146,8 @@ class StudentCountViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = StudentCount.objects.prefetch_related('school', 'class_level', 'caste_counts').filter(is_deleted=False).order_by('id')
         academic_year_id = self.request.query_params.get('academic_year_id')
+        if academic_year_id in ('undefined', 'null', ''):
+            academic_year_id = None
         if academic_year_id:
             qs = qs.filter(academic_year_id=academic_year_id)
         else:
@@ -168,6 +199,8 @@ class TextbookDistributionViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(textbook__curriculum__iexact=syllabus)
                 
         academic_year_id = self.request.query_params.get('academic_year_id')
+        if academic_year_id in ('undefined', 'null', ''):
+            academic_year_id = None
         active_year = None
         if academic_year_id:
             qs = qs.filter(academic_year_id=academic_year_id)
@@ -199,7 +232,7 @@ class TextbookDistributionViewSet(viewsets.ModelViewSet):
         )
         
         samacheer_q = Q(
-            textbook__curriculum='SAMACHEER',
+            textbook__curriculum__iexact='SAMACHEER',
             school__benefit_settings__samacheer_enabled=True
         ) & (
             Q(school__benefit_settings__samacheer_start_class__isnull=True) |
@@ -245,6 +278,8 @@ class UniformDistributionViewSet(viewsets.ModelViewSet):
             qs = qs.filter(class_level_id=class_level_id)
             
         academic_year_id = self.request.query_params.get('academic_year_id')
+        if academic_year_id in ('undefined', 'null', ''):
+            academic_year_id = None
         active_year = None
         if academic_year_id:
             qs = qs.filter(academic_year_id=academic_year_id)
@@ -291,6 +326,8 @@ class TailoringAssignmentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = TailoringAssignment.objects.select_related('tailor', 'school', 'item', 'academic_year')
         academic_year_id = self.request.query_params.get('academic_year_id')
+        if academic_year_id in ('undefined', 'null', ''):
+            academic_year_id = None
         if academic_year_id:
             qs = qs.filter(academic_year_id=academic_year_id)
         else:
@@ -316,6 +353,8 @@ class UniformRequirementViewSet(viewsets.ModelViewSet):
             qs = qs.filter(school__school_type=school_type)
             
         academic_year_id = self.request.query_params.get('academic_year_id')
+        if academic_year_id in ('undefined', 'null', ''):
+            academic_year_id = None
         active_year = None
         if academic_year_id:
             qs = qs.filter(academic_year_id=academic_year_id)
@@ -361,6 +400,8 @@ class TextbookRequirementViewSet(viewsets.ModelViewSet):
             qs = qs.filter(textbook__curriculum__iexact=curriculum)
             
         academic_year_id = self.request.query_params.get('academic_year_id')
+        if academic_year_id in ('undefined', 'null', ''):
+            academic_year_id = None
         active_year = None
         if academic_year_id:
             qs = qs.filter(academic_year_id=academic_year_id)
@@ -392,7 +433,7 @@ class TextbookRequirementViewSet(viewsets.ModelViewSet):
         )
         
         samacheer_q = Q(
-            textbook__curriculum='SAMACHEER',
+            textbook__curriculum__iexact='SAMACHEER',
             school__benefit_settings__samacheer_enabled=True
         ) & (
             Q(school__benefit_settings__samacheer_start_class__isnull=True) |
@@ -440,7 +481,7 @@ class NotebookItemViewSet(viewsets.ModelViewSet):
 
 
 class NotebookConfigurationViewSet(viewsets.ModelViewSet):
-    queryset = NotebookConfiguration.objects.select_related('class_level', 'gender').prefetch_related('items__notebook_item').all()
+    queryset = NotebookConfiguration.objects.select_related('class_level').prefetch_related('items__notebook_item').all()
     serializer_class = NotebookConfigurationSerializer
 
     def get_queryset(self):
@@ -472,6 +513,8 @@ class NotebookDistributionViewSet(viewsets.ModelViewSet):
                 school__curriculums__class_level=models.F('class_level')
             )
         academic_year_id = self.request.query_params.get('academic_year_id')
+        if academic_year_id in ('undefined', 'null', ''):
+            academic_year_id = None
         active_year = None
         if academic_year_id:
             qs = qs.filter(academic_year_id=academic_year_id)
@@ -532,6 +575,8 @@ class NotebookRequirementViewSet(viewsets.ModelViewSet):
                 notebook_item__configuration_items__configuration__curriculum=curriculum
             ).distinct()
         academic_year_id = self.request.query_params.get('academic_year_id')
+        if academic_year_id in ('undefined', 'null', ''):
+            academic_year_id = None
         active_year = None
         if academic_year_id:
             qs = qs.filter(academic_year_id=academic_year_id)
@@ -604,6 +649,8 @@ class BenefitClassConfigurationViewSet(viewsets.ModelViewSet):
         if benefit_type:
             qs = qs.filter(benefit_type=benefit_type)
         academic_year_id = self.request.query_params.get('academic_year_id')
+        if academic_year_id in ('undefined', 'null', ''):
+            academic_year_id = None
         if academic_year_id:
             qs = qs.filter(academic_year_id=academic_year_id)
         else:
@@ -619,6 +666,8 @@ class GlobalBudgetViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = GlobalBudget.objects.select_related('academic_year').all()
         academic_year_id = self.request.query_params.get('academic_year_id')
+        if academic_year_id in ('undefined', 'null', ''):
+            academic_year_id = None
         if academic_year_id:
             qs = qs.filter(academic_year_id=academic_year_id)
         else:
@@ -636,7 +685,8 @@ class GlobalBudgetViewSet(viewsets.ModelViewSet):
         budget, created = GlobalBudget.objects.update_or_create(
             academic_year=academic_year,
             defaults={
-                'uniform_budget': request.data.get('uniform_budget', 0),
+                'cloth_budget': request.data.get('cloth_budget', 0),
+                'stitching_budget': request.data.get('stitching_budget', 0),
                 'ncert_books_budget': request.data.get('ncert_books_budget', 0),
                 'samacheer_books_budget': request.data.get('samacheer_books_budget', 0),
                 'ncert_notes_budget': request.data.get('ncert_notes_budget', 0),
@@ -723,27 +773,6 @@ class ExcelReplicationView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-
-class UploadStudentCountView(APIView):
-    from rest_framework.parsers import MultiPartParser, FormParser
-    parser_classes = [MultiPartParser, FormParser]
-
-    def post(self, request):
-        file_obj = request.FILES.get('file')
-        if not file_obj:
-            return Response({"error": "No file uploaded"}, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            from .student_count_upload import parse_and_save_student_counts
-            stats = parse_and_save_student_counts(file_obj)
-            return Response({
-                "message": "Student counts Excel file processed successfully",
-                "stats": stats
-            }, status=status.HTTP_200_OK)
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            return Response({"error": f"Failed to parse student counts file: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class DownloadExcelReplicationView(APIView):

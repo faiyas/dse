@@ -56,6 +56,12 @@ class AcademicYear(BaseModel):
             models.Index(fields=['is_active']),
         ]
 
+    def save(self, *args, **kwargs):
+        if self.is_active:
+            # Set all other academic years to inactive
+            AcademicYear.objects.filter(is_active=True).exclude(pk=self.pk).update(is_active=False)
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.name
 
@@ -68,6 +74,9 @@ class Region(BaseModel):
     description = models.TextField(blank=True, null=True)
     status = models.ForeignKey(Status, on_delete=models.PROTECT, related_name='regions')
     is_deleted = models.BooleanField(default=False)
+    head_name = models.CharField(max_length=150, blank=True, null=True)
+    head_position = models.CharField(max_length=100, blank=True, null=True)
+    mobile_number = models.CharField(max_length=20, blank=True, null=True)
 
     class Meta:
         indexes = [
@@ -275,8 +284,8 @@ class TextbookDistribution(BaseModel):
     textbook = models.ForeignKey(Textbook, on_delete=models.CASCADE)
     academic_year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name='textbook_distributions')
     old_stock = models.PositiveIntegerField(default=0)
-    boys_count = models.PositiveIntegerField(default=0)
-    girls_count = models.PositiveIntegerField(default=0)
+    sc_count = models.PositiveIntegerField(default=0)
+    oebc_count = models.PositiveIntegerField(default=0)
     is_deleted = models.BooleanField(default=False)
 
     class Meta:
@@ -324,18 +333,11 @@ class NotebookItem(BaseModel):
 
 
 class NotebookConfiguration(BaseModel):
-    curriculum = models.CharField(
-        max_length=20,
-        choices=(
-            ('NCERT', 'NCERT'),
-            ('SAMACHEER', 'SAMACHEER')
-        )
-    )
+    curriculum = models.CharField(max_length=20, choices=(('NCERT', 'NCERT'), ('SAMACHEER', 'SAMACHEER')))
     class_level = models.ForeignKey(ClassLevel, on_delete=models.CASCADE, related_name='notebook_configurations')
-    gender = models.ForeignKey(Gender, on_delete=models.CASCADE, related_name='notebook_configurations')
 
     class Meta:
-        unique_together = ('curriculum', 'class_level', 'gender')
+        unique_together = ('curriculum', 'class_level')
         indexes = [
             models.Index(fields=['curriculum']),
             models.Index(fields=['class_level']),
@@ -362,8 +364,8 @@ class NotebookDistribution(BaseModel):
     class_level = models.ForeignKey(ClassLevel, on_delete=models.CASCADE)
     notebook_item = models.ForeignKey(NotebookItem, on_delete=models.CASCADE)
     academic_year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name='notebook_distributions')
-    boys_count = models.PositiveIntegerField(default=0)
-    girls_count = models.PositiveIntegerField(default=0)
+    sc_count = models.PositiveIntegerField(default=0)
+    oebc_count = models.PositiveIntegerField(default=0)
     distributed_quantity = models.PositiveIntegerField(default=0)
     old_stock = models.PositiveIntegerField(default=0)
     distribution_date = models.DateField()
@@ -636,7 +638,8 @@ def create_school_benefit_settings(sender, instance, created, **kwargs):
 
 class GlobalBudget(BaseModel):
     academic_year = models.OneToOneField(AcademicYear, on_delete=models.CASCADE, related_name='global_budget')
-    uniform_budget = models.DecimalField(max_digits=15, decimal_places=2, default=0.00)
+    cloth_budget = models.DecimalField(max_digits=15, decimal_places=2, default=0.00)
+    stitching_budget = models.DecimalField(max_digits=15, decimal_places=2, default=0.00)
     ncert_books_budget = models.DecimalField(max_digits=15, decimal_places=2, default=0.00)
     samacheer_books_budget = models.DecimalField(max_digits=15, decimal_places=2, default=0.00)
     ncert_notes_budget = models.DecimalField(max_digits=15, decimal_places=2, default=0.00)
