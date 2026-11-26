@@ -8,6 +8,7 @@ enum AppTab {
   schools,
   budget,
   procurementBudget,
+  warehouseAdministration,
   dropdownMasters,
   studentDashboard,
   studentCollection,
@@ -31,12 +32,15 @@ enum AppTab {
   samacheerConfigs,
   samacheerStock,
   samacheerDistribution,
+  vocationalCatalog,
+  vocationalDistribution,
   notebookDashboard,
   notebookMaster,
   notebookConfigs,
   notebookStock,
   notebookDistribution,
   reports,
+  financialAbstract,
   annexures,
   securitySettings,
   backupRestore,
@@ -68,6 +72,8 @@ class NavigationProvider with ChangeNotifier {
       case AppTab.budget:
       case AppTab.procurementBudget:
         return 'Budget Allocation & Procurement Ledger';
+      case AppTab.warehouseAdministration:
+        return 'Central Warehouse & Zonal Stock Administration';
       case AppTab.dropdownMasters:
         return 'System Master Dropdown Values Administration';
       case AppTab.studentDashboard:
@@ -114,6 +120,10 @@ class NavigationProvider with ChangeNotifier {
         return 'Samacheer Kalvi Central Warehouse Stock Management';
       case AppTab.samacheerDistribution:
         return 'Samacheer Kalvi Textbook Distribution Registry';
+      case AppTab.vocationalCatalog:
+        return 'Vocational Textbook Master Catalog';
+      case AppTab.vocationalDistribution:
+        return 'Vocational Textbook Trade Allocations Registry';
       case AppTab.notebookDashboard:
         return 'Notebook Scheme Logistics Analytics';
       case AppTab.notebookMaster:
@@ -126,6 +136,8 @@ class NavigationProvider with ChangeNotifier {
         return 'Notebook Distribution Registry';
       case AppTab.reports:
         return 'Scheme Analytical Reports';
+      case AppTab.financialAbstract:
+        return 'Regional Scheme Financial Abstract Statement';
       case AppTab.annexures:
         return 'Government Statutory Annexures (I - VI)';
       case AppTab.securitySettings:

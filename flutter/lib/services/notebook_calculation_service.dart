@@ -146,7 +146,21 @@ class NotebookCalculationService {
             // If region filter is active, look up that specific region
             // Otherwise sum all regions
             if (regionFilter != null && regionFilter != 'All Regions') {
-              final regionData = decoded[regionFilter] as Map<String, dynamic>?;
+              final rfLower = regionFilter.toLowerCase().trim();
+              Map<String, dynamic>? regionData;
+              for (var e in decoded.entries) {
+                final kLower = e.key.toLowerCase().trim();
+                if (kLower == rfLower ||
+                    (rfLower.contains('puducherry') && (kLower.contains('puducherry') || kLower.contains('pondicherry'))) ||
+                    (rfLower.contains('karaikal') && kLower.contains('karaikal')) ||
+                    (rfLower.contains('mahe') && kLower.contains('mahe')) ||
+                    (rfLower.contains('yanam') && kLower.contains('yanam'))) {
+                  if (e.value is Map<String, dynamic>) {
+                    regionData = e.value as Map<String, dynamic>;
+                    break;
+                  }
+                }
+              }
               streamCount = (regionData?[streamKey] as num? ?? 0).toInt();
             } else {
               for (var regionData in decoded.values) {

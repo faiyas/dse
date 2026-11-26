@@ -100,13 +100,12 @@ void main() {
       standardRange: 'All Standards',
     );
 
-    expect(notebookReport.headers.length, 30);
-    expect(notebookReport.headers[0], 'Std');
-    expect(notebookReport.headers[1], 'Notebook code');
-    expect(notebookReport.headers[2], 'Notebook Item Specification');
-    expect(notebookReport.headers[3], 'Rate');
+    expect(notebookReport.headers.length, 29);
+    expect(notebookReport.headers[0], 'Notebook code');
+    expect(notebookReport.headers[1], 'Notebook Item Specification');
+    expect(notebookReport.headers[2], 'Rate');
     expect(notebookReport.rows.isNotEmpty, isTrue);
-    expect(notebookReport.rows.last.cells.first, 'Total');
+    expect(notebookReport.rows.last.cells.first, 'TOTAL');
 
     // 6. Test Book Buffer Exclusion ('Except' feature)
     // Insert a dummy textbook and dummy student counts
@@ -278,15 +277,15 @@ void main() {
       additionalBufferPct: 3.0,
     );
     expect(repNotebook.rows.isNotEmpty, true);
-    final nbRow = repNotebook.rows.firstWhere((r) => r.cells.length > 1 && r.cells[1] == 'NB_EXERCISE_80P');
-    // Actual requirement = 100 students * 2 per student = 200 copies (index 4)
-    expect(nbRow.cells[4], '200');
-    // Additional 3% buffer = ceil(200 * 0.03) = 6 copies (index 7)
-    expect(nbRow.cells[7], '6');
-    // Total Puducherry requirement = 206 copies (index 8)
-    expect(nbRow.cells[8], '206');
-    // Total Puducherry cost without discount = 206 * 25.0 = 5150.00 (index 9)
-    expect(nbRow.cells[9], '5150.00');
+    final nbRow = repNotebook.rows.firstWhere((r) => r.cells.isNotEmpty && r.cells[0] == 'NB_EXERCISE_80P');
+    // Actual requirement = 100 students * 2 per student = 200 copies (index 3)
+    expect(nbRow.cells[3], '200');
+    // Additional 3% buffer = ceil(200 * 0.03) = 6 copies (index 6)
+    expect(nbRow.cells[6], '6');
+    // Total Puducherry requirement = 206 copies (index 7)
+    expect(nbRow.cells[7], '206');
+    // Total Puducherry cost without discount = 206 * 25.0 = 5150.00 (index 8)
+    expect(nbRow.cells[8], '5150.00');
 
     // 11. Test Book Discount Percentage on Textbooks (10% discount on Rate 100.0 -> 90.0 effective rate)
     final repDiscounted = await reportService.generateRegionalTextbookRequirementReport(

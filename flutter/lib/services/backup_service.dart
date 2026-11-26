@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:excel/excel.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import '../database/database_helper.dart';
 import 'excel_service.dart';
@@ -103,33 +104,130 @@ class BackupService {
     }
   }
 
-  /// Restores SQLite database from a `.dsebackup` file
+  /// Restores SQLite database from a `.dsebackup` archive, raw `.sqlite`/`.db` file, or directory
   Future<RestoreResult> restoreBackup(String dseBackupFilePath) async {
     try {
-      final file = File(dseBackupFilePath);
+      File file = File(dseBackupFilePath);
+
+      // 1. If user selected a directory, search inside for sqlite or archive
+      if (FileSystemEntity.isDirectorySync(dseBackupFilePath)) {
+        final dir = Directory(dseBackupFilePath);
+        final candidates = dir.listSync().whereType<File>().toList();
+        final sqliteCandidate = candidates.where((f) {
+          final lower = f.path.toLowerCase();
+          return lower.endsWith('.sqlite') || lower.endsWith('.db');
+        }).firstOrNull;
+
+        if (sqliteCandidate != null) {
+          file = sqliteCandidate;
+        } else {
+          final zipCandidate = candidates.where((f) {
+            final lower = f.path.toLowerCase();
+            return lower.endsWith('.dsebackup') || lower.endsWith('.zip');
+          }).firstOrNull;
+          if (zipCandidate != null) {
+            file = zipCandidate;
+          }
+        }
+      }
+
+      // 2. If user picked backup_manifest.json inside an extracted folder, locate sibling SQLite
+      if (file.path.toLowerCase().endsWith('.json')) {
+        final parent = file.parent;
+        final siblingSqlite = File(p.join(parent.path, 'dse_procurement.sqlite'));
+        if (await siblingSqlite.exists()) {
+          file = siblingSqlite;
+        } else {
+          final anySqlite = parent.listSync().whereType<File>().where((f) {
+            final lower = f.path.toLowerCase();
+            return lower.endsWith('.sqlite') || lower.endsWith('.db');
+          }).firstOrNull;
+          if (anySqlite != null) {
+            file = anySqlite;
+          }
+        }
+      }
+
       if (!await file.exists()) {
         return RestoreResult(
           success: false,
-          message: 'Selected backup file does not exist.',
+          message: 'Selected backup file does not exist: ${file.path}',
         );
       }
 
       final bytes = await file.readAsBytes();
-      final archive = ZipDecoder().decodeBytes(bytes);
+      if (bytes.isEmpty) {
+        return RestoreResult(
+          success: false,
+          message: 'The selected backup file is empty (0 bytes).',
+        );
+      }
 
-      ArchiveFile? sqliteFile;
-      for (var f in archive.files) {
-        if (f.name == 'dse_procurement.sqlite') {
-          sqliteFile = f;
-          break;
+      List<int>? sqliteContent;
+
+      // Helper to check for standard SQLite header ("SQLite format 3\000")
+      bool isSqliteHeader(List<int> b) {
+        if (b.length < 16) return false;
+        const magic = 'SQLite format 3\x00';
+        for (int i = 0; i < 16; i++) {
+          if (b[i] != magic.codeUnitAt(i)) return false;
+        }
+        return true;
+      }
+
+      // 3. Direct raw SQLite database file check
+      if (isSqliteHeader(bytes)) {
+        sqliteContent = bytes;
+      } else {
+        // 4. Decode compressed ZIP / .dsebackup archive
+        try {
+          final archive = ZipDecoder().decodeBytes(bytes);
+          ArchiveFile? foundFile;
+
+          // Check for exact dse_procurement.sqlite name
+          for (var f in archive.files) {
+            if (f.name.toLowerCase() == 'dse_procurement.sqlite') {
+              foundFile = f;
+              break;
+            }
+          }
+
+          // Check for any .sqlite or .db file
+          if (foundFile == null) {
+            for (var f in archive.files) {
+              final lower = f.name.toLowerCase();
+              if (lower.endsWith('.sqlite') || lower.endsWith('.db')) {
+                foundFile = f;
+                break;
+              }
+            }
+          }
+
+          // Check for any file with SQLite header
+          if (foundFile == null) {
+            for (var f in archive.files) {
+              if (f.content is List<int> && isSqliteHeader(f.content as List<int>)) {
+                foundFile = f;
+                break;
+              }
+            }
+          }
+
+          if (foundFile != null) {
+            sqliteContent = foundFile.content as List<int>;
+          }
+        } catch (zipErr) {
+          return RestoreResult(
+            success: false,
+            message: 'Unable to parse backup file. It is neither a valid SQLite database nor a valid .dsebackup archive: $zipErr',
+          );
         }
       }
 
-      if (sqliteFile == null) {
+      if (sqliteContent == null || sqliteContent.isEmpty) {
         return RestoreResult(
           success: false,
-          message:
-              'Invalid .dsebackup archive: Missing SQLite database stream.',
+          message: 'Invalid backup file: SQLite database stream could not be found.',
         );
       }
 
@@ -139,12 +237,21 @@ class BackupService {
       final dbPath = await _dbHelper.getDatabasePath();
       final targetFile = File(dbPath);
 
-      final content = sqliteFile.content as List<int>;
-      await targetFile.writeAsBytes(content);
+      // Clean up WAL and SHM journal files to prevent SQLite stale state
+      final walFile = File('$dbPath-wal');
+      final shmFile = File('$dbPath-shm');
+      if (await walFile.exists()) {
+        try { await walFile.delete(); } catch (_) {}
+      }
+      if (await shmFile.exists()) {
+        try { await shmFile.delete(); } catch (_) {}
+      }
+
+      await targetFile.writeAsBytes(sqliteContent);
 
       return RestoreResult(
         success: true,
-        message: 'Database successfully restored from .dsebackup file.',
+        message: 'Database successfully restored from ${p.basename(file.path)}.',
       );
     } catch (e) {
       return RestoreResult(
@@ -345,20 +452,20 @@ class BackupService {
         uniformSheet.appendRow([
           TextCellValue('Item Code'),
           TextCellValue('Name'),
-          TextCellValue('Gender'),
-          TextCellValue('Class Range'),
-          TextCellValue('Fabric Meters / Set'),
-          TextCellValue('Stitching Charges (₹)'),
+          TextCellValue('Category / Type'),
+          TextCellValue('Unit'),
+          TextCellValue('Rate / Price (₹)'),
+          TextCellValue('Description'),
         ]);
         final uniforms = await db.query('uniform_items', orderBy: 'id ASC');
         for (var u in uniforms) {
           uniformSheet.appendRow([
             TextCellValue(u['code'] as String? ?? ''),
             TextCellValue(u['name'] as String? ?? ''),
-            TextCellValue(u['gender'] as String? ?? ''),
-            TextCellValue(u['class_range'] as String? ?? ''),
-            DoubleCellValue((u['fabric_meters'] as num?)?.toDouble() ?? 0.0),
-            DoubleCellValue((u['tailoring_cost'] as num?)?.toDouble() ?? 0.0),
+            TextCellValue(u['item_type'] as String? ?? 'Garment'),
+            TextCellValue(u['unit'] as String? ?? 'Meters'),
+            DoubleCellValue((u['rate_per_meter'] as num?)?.toDouble() ?? 0.0),
+            TextCellValue(u['description'] as String? ?? ''),
           ]);
         }
       } catch (_) {}

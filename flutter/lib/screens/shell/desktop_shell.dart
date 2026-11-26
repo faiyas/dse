@@ -6,6 +6,7 @@ import '../admin/academic_years_screen.dart';
 import '../admin/master_dropdowns_screen.dart';
 import '../admin/regions_screen.dart';
 import '../admin/schools_screen.dart';
+import '../admin/admin_warehouse_stock_screen.dart';
 import '../admin/zones_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../notebooks/notebook_config_screen.dart';
@@ -14,6 +15,7 @@ import '../notebooks/notebook_distribution_screen.dart';
 import '../notebooks/notebook_master_screen.dart';
 import '../reports/procurement_budget_screen.dart';
 import '../reports/reports_screen.dart';
+import '../reports/scheme_financial_abstract_screen.dart';
 import '../settings/backup_restore_screen.dart';
 import '../settings/security_settings_screen.dart';
 import '../settings/settings_screen.dart';
@@ -192,6 +194,8 @@ class _DesktopShellState extends State<DesktopShell> {
       case AppTab.budget:
       case AppTab.procurementBudget:
         return const ProcurementBudgetScreen();
+      case AppTab.warehouseAdministration:
+        return const AdminWarehouseStockScreen();
       case AppTab.dropdownMasters:
         return const MasterDropdownsScreen();
       case AppTab.studentDashboard:
@@ -234,6 +238,10 @@ class _DesktopShellState extends State<DesktopShell> {
         return const SamacheerStockScreen();
       case AppTab.samacheerDistribution:
         return const SamacheerDistributionScreen();
+      case AppTab.vocationalCatalog:
+        return const TextbookMasterScreen(fixedSyllabus: 'VOCATIONAL');
+      case AppTab.vocationalDistribution:
+        return const TextbookDistributionScreen(fixedSyllabus: 'VOCATIONAL');
       case AppTab.textbookMaster:
         return const TextbookMasterScreen();
       case AppTab.textbookDistribution:
@@ -251,6 +259,8 @@ class _DesktopShellState extends State<DesktopShell> {
       case AppTab.reports:
       case AppTab.annexures:
         return const ReportsScreen();
+      case AppTab.financialAbstract:
+        return const SchemeFinancialAbstractScreen();
       case AppTab.backupRestore:
         return const BackupRestoreScreen();
       case AppTab.securitySettings:

@@ -44,6 +44,305 @@ class _ProcurementBudgetScreenState extends State<ProcurementBudgetScreen> {
   String _selectedAyName = '';
   List<AcademicYear> _academicYears = [];
   ProcurementBudgetMatrixResult? _matrixResult;
+  String _selectedSchemeFilter = 'all';
+
+  static const List<Map<String, dynamic>> _schemeFilterOptions = [
+    {'key': 'all', 'label': 'All Schemes (Complete Ledger)', 'shortLabel': 'All Schemes', 'icon': Icons.all_inclusive},
+    {'key': 'ncert_textbooks', 'label': 'NCERT Textbooks', 'shortLabel': 'NCERT Books', 'icon': Icons.menu_book},
+    {'key': 'samacheer_kalvi', 'label': 'Samacheer Kalvi Textbooks', 'shortLabel': 'Samacheer Books', 'icon': Icons.auto_stories},
+    {'key': 'shoes', 'label': 'Shoes Scheme', 'shortLabel': 'Shoes Scheme', 'icon': Icons.roller_skating},
+    {'key': 'uniforms_stitching', 'label': 'Uniforms & Stitching (Combined)', 'shortLabel': 'Uniform & Stitching', 'icon': Icons.checkroom},
+    {'key': 'uniforms', 'label': 'Uniform Cloth Material Only', 'shortLabel': 'Cloth Material', 'icon': Icons.texture},
+    {'key': 'stitching_charges', 'label': 'Stitching Charges Only', 'shortLabel': 'Stitching Only', 'icon': Icons.content_cut},
+    {'key': 'exercise_notebook', 'label': 'Exercise Notebooks', 'shortLabel': 'Exercise Notebooks', 'icon': Icons.note_alt_outlined},
+    {'key': 'bags', 'label': 'School Bags Scheme', 'shortLabel': 'School Bags', 'icon': Icons.backpack_outlined},
+    {'key': 'cursive_notebook', 'label': 'Cursive Writing Notebooks', 'shortLabel': 'Cursive Notebooks', 'icon': Icons.draw_outlined},
+  ];
+
+  bool _isRowVisible(ProcurementMatrixRow row) {
+    if (_selectedSchemeFilter == 'all') return true;
+
+    // Anchor fund provided ceiling row at the top
+    if (row.key == 'fund_provided') return true;
+
+    switch (_selectedSchemeFilter) {
+      case 'ncert_textbooks':
+        return row.key == 'ncert_textbooks' || row.key == 'balance_ncert';
+      case 'samacheer_kalvi':
+        return row.key == 'samacheer_kalvi' || row.key == 'balance_samacheer';
+      case 'shoes':
+        return row.key == 'shoes' || row.key == 'balance_shoes';
+      case 'uniforms_stitching':
+        return row.key == 'uniforms' || row.key == 'stitching_charges' || row.key == 'balance_stitching';
+      case 'uniforms':
+        return row.key == 'uniforms' || row.key == 'balance_stitching';
+      case 'stitching_charges':
+        return row.key == 'stitching_charges' || row.key == 'balance_stitching';
+      case 'exercise_notebook':
+        return row.key == 'exercise_notebook' || row.key == 'balance_exercise_nb';
+      case 'bags':
+        return row.key == 'bags' || row.key == 'balance_bags';
+      case 'cursive_notebook':
+        return row.key == 'cursive_notebook' || row.key == 'balance_cursive_nb';
+      default:
+        return true;
+    }
+  }
+
+  Map<String, double> _calculateFilteredKpis(ProcurementBudgetMatrixResult res) {
+    if (_selectedSchemeFilter == 'all') {
+      return {
+        'totalFund': res.totalFundProvided,
+        'totalExp': res.totalExpenditureSoFar,
+        'netBalance': res.finalNetBalance,
+        'burnRate': res.burnRatePercentage,
+      };
+    }
+
+    double fund = 0.0;
+    double balance = 0.0;
+
+    switch (_selectedSchemeFilter) {
+      case 'ncert_textbooks':
+        fund = res.getRow('ncert_textbooks')?.grandTotal ?? 0.0;
+        balance = res.getRow('balance_ncert')?.grandTotal ?? 0.0;
+        break;
+      case 'samacheer_kalvi':
+        fund = res.getRow('samacheer_kalvi')?.grandTotal ?? 0.0;
+        balance = res.getRow('balance_samacheer')?.grandTotal ?? 0.0;
+        break;
+      case 'shoes':
+        fund = res.getRow('shoes')?.grandTotal ?? 0.0;
+        balance = res.getRow('balance_shoes')?.grandTotal ?? 0.0;
+        break;
+      case 'uniforms_stitching':
+        fund = (res.getRow('uniforms')?.grandTotal ?? 0.0) + (res.getRow('stitching_charges')?.grandTotal ?? 0.0);
+        balance = res.getRow('balance_stitching')?.grandTotal ?? 0.0;
+        break;
+      case 'uniforms':
+        fund = res.getRow('uniforms')?.grandTotal ?? 0.0;
+        balance = res.getRow('balance_stitching')?.grandTotal ?? 0.0;
+        break;
+      case 'stitching_charges':
+        fund = res.getRow('stitching_charges')?.grandTotal ?? 0.0;
+        balance = res.getRow('balance_stitching')?.grandTotal ?? 0.0;
+        break;
+      case 'exercise_notebook':
+        fund = res.getRow('exercise_notebook')?.grandTotal ?? 0.0;
+        balance = res.getRow('balance_exercise_nb')?.grandTotal ?? 0.0;
+        break;
+      case 'bags':
+        fund = res.getRow('bags')?.grandTotal ?? 0.0;
+        balance = res.getRow('balance_bags')?.grandTotal ?? 0.0;
+        break;
+      case 'cursive_notebook':
+        fund = res.getRow('cursive_notebook')?.grandTotal ?? 0.0;
+        balance = res.getRow('balance_cursive_nb')?.grandTotal ?? 0.0;
+        break;
+      default:
+        fund = res.totalFundProvided;
+        balance = res.finalNetBalance;
+    }
+
+    final exp = fund - balance;
+    final burnRate = fund > 0 ? (exp / fund * 100.0) : 0.0;
+
+    return {
+      'totalFund': fund,
+      'totalExp': exp,
+      'netBalance': balance,
+      'burnRate': burnRate,
+    };
+  }
+
+  Widget _buildSchemeFilterBar() {
+    final activeOption = _schemeFilterOptions.firstWhere(
+      (opt) => opt['key'] == _selectedSchemeFilter,
+      orElse: () => _schemeFilterOptions.first,
+    );
+    final isFiltered = _selectedSchemeFilter != 'all';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppTheme.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: isFiltered ? const Color(0xFF38BDF8) : AppTheme.borderLight),
+        boxShadow: [
+          BoxShadow(
+            color: isFiltered ? const Color(0xFF0284C7).withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Filter Controls Row
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: isFiltered ? const Color(0xFFE0F2FE) : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Icon(
+                  Icons.filter_alt_rounded,
+                  size: 16,
+                  color: isFiltered ? const Color(0xFF0284C7) : const Color(0xFF475569),
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Text(
+                'Scheme Filter:',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+              const SizedBox(width: 12),
+
+              // Dropdown
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: isFiltered ? const Color(0xFF0284C7) : const Color(0xFFCBD5E1),
+                  ),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _selectedSchemeFilter,
+                    isDense: true,
+                    icon: const Icon(Icons.arrow_drop_down, color: Color(0xFF475569)),
+                    dropdownColor: Colors.white,
+                    style: TextStyle(
+                      color: isFiltered ? const Color(0xFF0369A1) : const Color(0xFF1E293B),
+                      fontWeight: isFiltered ? FontWeight.bold : FontWeight.w600,
+                      fontSize: 12.5,
+                    ),
+                    items: _schemeFilterOptions.map((opt) {
+                      final isSelected = opt['key'] == _selectedSchemeFilter;
+                      return DropdownMenuItem<String>(
+                        value: opt['key'] as String,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              opt['icon'] as IconData,
+                              size: 14,
+                              color: isSelected ? const Color(0xFF0284C7) : const Color(0xFF64748B),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(opt['label'] as String),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setState(() => _selectedSchemeFilter = val);
+                      }
+                    },
+                  ),
+                ),
+              ),
+
+              const SizedBox(width: 12),
+
+              // Active Filter Indicator Pill
+              if (isFiltered) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0F2FE),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFBAE6FD)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.check_circle_rounded, size: 13, color: Color(0xFF0284C7)),
+                      const SizedBox(width: 5),
+                      Text(
+                        'Filtered: ${activeOption['shortLabel']}',
+                        style: const TextStyle(
+                          color: Color(0xFF0369A1),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+
+                // Clear Filter Button
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFFDC2626),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.clear_rounded, size: 14),
+                  label: const Text('Clear Filter', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5)),
+                  onPressed: () => setState(() => _selectedSchemeFilter = 'all'),
+                ),
+              ],
+            ],
+          ),
+
+          const SizedBox(height: 10),
+
+          // Quick Filter Choice Chips for 1-Click Filtering
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: _schemeFilterOptions.map((opt) {
+                final isSelected = opt['key'] == _selectedSchemeFilter;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    avatar: Icon(
+                      opt['icon'] as IconData,
+                      size: 13,
+                      color: isSelected ? Colors.white : const Color(0xFF64748B),
+                    ),
+                    label: Text(
+                      opt['shortLabel'] as String,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                        color: isSelected ? Colors.white : const Color(0xFF334155),
+                      ),
+                    ),
+                    selected: isSelected,
+                    selectedColor: AppTheme.primaryNavy,
+                    backgroundColor: const Color(0xFFF8FAFC),
+                    side: BorderSide(
+                      color: isSelected ? AppTheme.primaryNavy : const Color(0xFFE2E8F0),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    onSelected: (selected) {
+                      if (selected) {
+                        setState(() => _selectedSchemeFilter = opt['key'] as String);
+                      }
+                    },
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -79,10 +378,18 @@ class _ProcurementBudgetScreenState extends State<ProcurementBudgetScreen> {
 
   String _formatAmt(double val) {
     if (val == 0.0) return '₹ 0.00';
+    if (val < 0) {
+      final absFormatted = _currencyFmt.format(val.abs()).replaceAll('₹ ', '').trim();
+      return '-₹ $absFormatted';
+    }
     return _currencyFmt.format(val);
   }
 
   String _formatKpi(double val) {
+    if (val < 0) {
+      final absFormatted = _formatKpi(val.abs()).replaceAll('₹ ', '').trim();
+      return '-₹ $absFormatted';
+    }
     if (val >= 10000000) {
       return '₹ ${(val / 10000000).toStringAsFixed(2)} Cr';
     } else if (val >= 100000) {
@@ -132,10 +439,10 @@ class _ProcurementBudgetScreenState extends State<ProcurementBudgetScreen> {
     if (_selectedAyId == null) return;
     try {
       final bytes = await _service.generateBudgetTemplateExcel(_selectedAyId!, academicYearName: _selectedAyName);
-      final filename = 'Budget_Allocations_Template_${_selectedAyName.replaceAll('-', '_')}.xlsx';
+      final filename = 'Budget_Input_Template_${_selectedAyName.replaceAll('-', '_')}.xlsx';
 
       final path = await FilePicker.platform.saveFile(
-        dialogTitle: 'Save Budget Allocations Template (Demo)',
+        dialogTitle: 'Save Budget Feed Input Template',
         fileName: filename,
         type: FileType.custom,
         allowedExtensions: ['xlsx'],
@@ -147,7 +454,7 @@ class _ProcurementBudgetScreenState extends State<ProcurementBudgetScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Demo Excel Template exported successfully to: $path'),
+              content: Text('Feed Input Template exported to: $path (Enter regional values only; the system calculates all totals and balances dynamically).'),
               backgroundColor: AppTheme.successGreen,
             ),
           );
@@ -1070,6 +1377,103 @@ class _ProcurementBudgetScreenState extends State<ProcurementBudgetScreen> {
     );
   }
 
+  Future<void> _startResetAmountDoubleVerification() async {
+    if (_selectedAyId == null) return;
+
+    // Step 1 of 2: First Verification
+    final step1 = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Row(
+          children: [
+            Icon(Icons.restart_alt_rounded, color: Colors.amber.shade800, size: 24),
+            const SizedBox(width: 10),
+            const Text(
+              'Reset Allocated Budgets? (Step 1/2)',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+          ],
+        ),
+        content: Text(
+          'Are you sure you want to restart and reset all entered budget allocations for Session $_selectedAyName to zero?\n\nThis will clear all manual scheme appropriations across all regions.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.amber.shade800,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Proceed to Step 2 ➔'),
+          ),
+        ],
+      ),
+    );
+
+    if (step1 != true || !mounted) return;
+
+    // Step 2 of 2: Double Verification / Final Confirmation
+    final step2 = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppTheme.errorRed, size: 24),
+            SizedBox(width: 10),
+            Text(
+              'Double Verification: Confirm Reset (Step 2/2)',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.errorRed),
+            ),
+          ],
+        ),
+        content: Text(
+          'FINAL CONFIRMATION:\n\nAll allocated budget amounts for Session $_selectedAyName will be reset to zero immediately.\n\nDo you want to permanently clear these amounts now?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel (Keep Amounts)'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.errorRed,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'CONFIRM & RESET AMOUNTS',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (step2 != true || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    await _service.resetAllOverrides(_selectedAyId!);
+    if (!mounted) return;
+    _loadData(_selectedAyId);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('All allocated budget amounts for Session $_selectedAyName have been reset to zero.'),
+        backgroundColor: AppTheme.successGreen,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
@@ -1156,109 +1560,88 @@ class _ProcurementBudgetScreenState extends State<ProcurementBudgetScreen> {
                   ),
                 ],
               ),
-              child: Row(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
                 children: [
                   // Excel File Actions
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0284C7), // Sky blue
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                      elevation: 1,
-                    ),
-                    icon: const Icon(Icons.file_upload_outlined, size: 16),
-                    label: const Text('Import Excel', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                    onPressed: _importFromExcel,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0284C7), // Sky blue
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                          elevation: 1,
+                        ),
+                        icon: const Icon(Icons.file_upload_outlined, size: 16),
+                        label: const Text('Import Excel', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        onPressed: _importFromExcel,
+                      ),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF107C41), // Excel green
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                          elevation: 1,
+                        ),
+                        icon: const Icon(Icons.file_download_outlined, size: 16),
+                        label: const Text('Export Excel', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        onPressed: _exportToExcel,
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF334155),
+                          side: const BorderSide(color: Color(0xFFCBD5E1)),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                        ),
+                        icon: const Icon(Icons.description_outlined, size: 16, color: Color(0xFF0284C7)),
+                        label: const Text('Excel Feed Template (Input Only)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                        onPressed: _downloadTemplateExcel,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF107C41), // Excel green
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                      elevation: 1,
-                    ),
-                    icon: const Icon(Icons.file_download_outlined, size: 16),
-                    label: const Text('Export Excel', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                    onPressed: _exportToExcel,
-                  ),
-                  const SizedBox(width: 8),
-
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF334155),
-                      side: const BorderSide(color: Color(0xFFCBD5E1)),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                    ),
-                    icon: const Icon(Icons.description_outlined, size: 16, color: Color(0xFF0284C7)),
-                    label: const Text('Excel Template (Demo)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-                    onPressed: _downloadTemplateExcel,
-                  ),
-
-                  const Spacer(),
 
                   // Management & Viewing Tools
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryNavy,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                      elevation: 1,
-                    ),
-                    icon: const Icon(Icons.tune_rounded, size: 16, color: AppTheme.accentCyan),
-                    label: const Text('Edit Budget & Scheme Allocations', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                    onPressed: () => _openEditBudgetsDialog(),
-                  ),
-                  const SizedBox(width: 8),
-
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF64748B),
-                      backgroundColor: Colors.white,
-                      side: const BorderSide(color: Color(0xFFCBD5E1)),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                    ),
-                    icon: const Icon(Icons.refresh_rounded, size: 15, color: Color(0xFF94A3B8)),
-                    label: const Text('Clear Overrides', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-                    onPressed: () async {
-                      if (_selectedAyId == null) return;
-                      final messenger = ScaffoldMessenger.of(context);
-                      final confirm = await showDialog<bool>(
-                        context: context,
-                        builder: (c) => AlertDialog(
-                          backgroundColor: Colors.white,
-                          title: const Text('Clear Custom Overrides?'),
-                          content: const Text('This will clear saved manual overrides and reset allocations for this session.'),
-                          actions: [
-                            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-                            ElevatedButton(
-                              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryNavy, foregroundColor: Colors.white),
-                              onPressed: () => Navigator.pop(c, true),
-                              child: const Text('Clear Overrides'),
-                            ),
-                          ],
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primaryNavy,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                          elevation: 1,
                         ),
-                      );
-                      if (!mounted) return;
-                      if (confirm == true) {
-                        await _service.resetAllOverrides(_selectedAyId!);
-                        if (!mounted) return;
-                        _loadData(_selectedAyId);
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            content: Text('All custom overrides cleared.'),
-                            backgroundColor: AppTheme.successGreen,
-                          ),
-                        );
-                      }
-                    },
-                  ),
+                        icon: const Icon(Icons.tune_rounded, size: 16, color: AppTheme.accentCyan),
+                        label: const Text('Edit Budget & Scheme Allocations', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        onPressed: () => _openEditBudgetsDialog(),
+                      ),
+                      const SizedBox(width: 8),
+
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.red.shade800,
+                          backgroundColor: Colors.white,
+                          side: BorderSide(color: Colors.red.shade200),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                        ),
+                        icon: Icon(Icons.restart_alt_rounded, size: 15, color: Colors.red.shade700),
+                        label: const Text('Reset Amount', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                        onPressed: _startResetAmountDoubleVerification,
+                      ),
                   const SizedBox(width: 8),
 
                   OutlinedButton.icon(
@@ -1273,61 +1656,72 @@ class _ProcurementBudgetScreenState extends State<ProcurementBudgetScreen> {
                     label: Text(_showCharts ? 'Hide Charts' : 'Financial Charts', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                     onPressed: () => setState(() => _showCharts = !_showCharts),
                   ),
-                  const SizedBox(width: 8),
 
                   PrintShareStatisticsButton(
                     onGetPayload: _buildPrintPayload,
                   ),
+                    ],
+                  ),
                 ],
               ),
             ),
+            const SizedBox(height: 14),
+
+            // Scheme-Wise Filter Bar
+            _buildSchemeFilterBar(),
             const SizedBox(height: 18),
 
             // Financial Summary KPI Cards
             if (res != null) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildKpiCard(
-                      title: 'Total Sanctioned Fund',
-                      value: _formatKpi(res.totalFundProvided),
-                      subtitle: 'Initial Budget Ceiling',
-                      icon: Icons.account_balance,
-                      color: Colors.blueAccent,
+              () {
+                final kpis = _calculateFilteredKpis(res);
+                final isFiltered = _selectedSchemeFilter != 'all';
+                final activeOpt = _schemeFilterOptions.firstWhere((o) => o['key'] == _selectedSchemeFilter);
+
+                return Row(
+                  children: [
+                    Expanded(
+                      child: _buildKpiCard(
+                        title: isFiltered ? '${activeOpt['shortLabel']} Budget' : 'Total Sanctioned Fund',
+                        value: _formatKpi(kpis['totalFund']!),
+                        subtitle: isFiltered ? 'Sanctioned Scheme Allocation' : 'Initial Budget Ceiling',
+                        icon: Icons.account_balance,
+                        color: Colors.blueAccent,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: _buildKpiCard(
-                      title: 'Booked Expenditure',
-                      value: _formatKpi(res.totalExpenditureSoFar),
-                      subtitle: 'Incurred Across All Schemes',
-                      icon: Icons.shopping_cart_checkout,
-                      color: Colors.orangeAccent,
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: _buildKpiCard(
+                        title: isFiltered ? '${activeOpt['shortLabel']} Need' : 'Booked Expenditure',
+                        value: _formatKpi(kpis['totalExp']!),
+                        subtitle: isFiltered ? 'Live Dynamic Requirement' : 'Incurred Across All Schemes',
+                        icon: Icons.shopping_cart_checkout,
+                        color: Colors.orangeAccent,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: _buildKpiCard(
-                      title: 'Net Unutilized Balance',
-                      value: _formatKpi(res.finalNetBalance),
-                      subtitle: res.finalNetBalance >= 0 ? 'Surplus Available' : 'Budget Deficit Exceeded',
-                      icon: res.finalNetBalance >= 0 ? Icons.savings_outlined : Icons.warning_amber_rounded,
-                      color: res.finalNetBalance >= 0 ? AppTheme.successGreen : Colors.redAccent,
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: _buildKpiCard(
+                        title: 'Net Unutilized Balance',
+                        value: _formatKpi(kpis['netBalance']!),
+                        subtitle: kpis['netBalance']! >= 0 ? 'Surplus Available' : 'Budget Deficit Exceeded',
+                        icon: kpis['netBalance']! >= 0 ? Icons.savings_outlined : Icons.warning_amber_rounded,
+                        color: kpis['netBalance']! >= 0 ? AppTheme.successGreen : Colors.redAccent,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: _buildKpiCard(
-                      title: 'Budget Burn Rate',
-                      value: '${res.burnRatePercentage.toStringAsFixed(1)}%',
-                      subtitle: 'Absorption Ratio',
-                      icon: Icons.pie_chart_outline,
-                      color: AppTheme.accentCyan,
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: _buildKpiCard(
+                        title: 'Budget Burn Rate',
+                        value: '${kpis['burnRate']!.toStringAsFixed(1)}%',
+                        subtitle: 'Absorption Ratio',
+                        icon: Icons.pie_chart_outline,
+                        color: AppTheme.accentCyan,
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                );
+              }(),
               const SizedBox(height: 24),
 
               // Visual Analytics & Financial Charts
@@ -1669,7 +2063,9 @@ class _ProcurementBudgetScreenState extends State<ProcurementBudgetScreen> {
                     const Icon(Icons.table_view_rounded, color: Colors.white, size: 20),
                     const SizedBox(width: 10),
                     Text(
-                      'PROCUREMENT BUDGET BOOKED DETAILS $_selectedAyName',
+                      _selectedSchemeFilter == 'all'
+                          ? 'PROCUREMENT BUDGET BOOKED DETAILS $_selectedAyName'
+                          : 'PROCUREMENT BUDGET BOOKED DETAILS $_selectedAyName • ${_schemeFilterOptions.firstWhere((o) => o['key'] == _selectedSchemeFilter)['label'].toString().toUpperCase()}',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 14,
@@ -1767,8 +2163,8 @@ class _ProcurementBudgetScreenState extends State<ProcurementBudgetScreen> {
                       ],
                     ),
 
-                    // Data Rows
-                    ...res.rows.map((row) => _buildDataTableRow(row)),
+                    // Data Rows (filtered dynamically by selected scheme)
+                    ...res.rows.where(_isRowVisible).map((row) => _buildDataTableRow(row)),
                   ],
                 ),
               ],

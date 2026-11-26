@@ -177,6 +177,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  bool _isSeedingTest = false;
+
+  Future<void> _seedSingleSchoolTestData() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Seed Single School Test Data'),
+        content: const Text(
+          'This will wipe all existing schools and census data and seed exactly ONE model school with ONE complete census across all classes and Exercise Notebook scheme enabled for testing.\n\nDo you want to proceed?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('CANCEL'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.indigo,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('PROCEED'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true || !mounted) return;
+
+    setState(() => _isSeedingTest = true);
+    try {
+      await DatabaseHelper.instance.wipeAndSeedSingleSchoolExerciseTestData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Test Data Seeded: Exactly 1 School with 1 Census across all classes and Exercise Notebooks enabled!'),
+            backgroundColor: Color(0xFF10B981),
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error seeding test data: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSeedingTest = false);
+      }
+    }
+  }
+
   Future<void> _clearEstimationDataDialog() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -499,6 +556,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ],
                                 );
                         },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Testing Environment: Seed Single School Test Data
+                Container(
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF0FDF4),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.green.shade200),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.green.shade100,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(Icons.school, color: Colors.green, size: 28),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Testing Setup / 1 School, 1 Census (Exercise Notebooks)',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF166534),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Wipes all existing schools and census, seeding exactly 1 model school with 1 complete census across all classes and Exercise Notebooks enabled for testing.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.green.shade900,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF166534),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                        onPressed: _isSeedingTest ? null : _seedSingleSchoolTestData,
+                        icon: const Icon(Icons.science, size: 18),
+                        label: Text(
+                          _isSeedingTest ? 'Seeding...' : 'Seed 1 School Test Data',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
                       ),
                     ],
                   ),

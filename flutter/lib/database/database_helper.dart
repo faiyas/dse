@@ -56,6 +56,7 @@ class DatabaseHelper {
   Future<void> _onOpenDB(Database db) async {
     await db.execute('PRAGMA foreign_keys = ON;');
     await _ensureNotebookSchema(db);
+    await _ensureNotebookElectiveSchema(db);
     await _ensureZoneSchema(db);
     await _ensureSchoolBenefitSchema(db);
     await _ensureTextbookCrossSyllabusSchema(db);
@@ -63,6 +64,7 @@ class DatabaseHelper {
     await _ensureBudgetSchema(db);
     await _ensureActualSchema(db);
     await _ensureWarehouseStockSchema(db);
+    await _ensureZoneHeadStockSchema(db);
   }
 
   Future<void> ensureBudgetSchemaPublic() async {
@@ -75,10 +77,14 @@ class DatabaseHelper {
       final info = await db.rawQuery('PRAGMA table_info(global_budgets)');
       final cols = info.map((c) => c['name'] as String).toSet();
       if (!cols.contains('shoe_budget')) {
-        await db.execute('ALTER TABLE global_budgets ADD COLUMN shoe_budget REAL NOT NULL DEFAULT 0.0;');
+        await db.execute(
+          'ALTER TABLE global_budgets ADD COLUMN shoe_budget REAL NOT NULL DEFAULT 0.0;',
+        );
       }
       if (!cols.contains('bag_budget')) {
-        await db.execute('ALTER TABLE global_budgets ADD COLUMN bag_budget REAL NOT NULL DEFAULT 0.0;');
+        await db.execute(
+          'ALTER TABLE global_budgets ADD COLUMN bag_budget REAL NOT NULL DEFAULT 0.0;',
+        );
       }
 
       await db.execute('''
@@ -103,10 +109,14 @@ class DatabaseHelper {
         );
       ''');
 
-      final pInfo = await db.rawQuery('PRAGMA table_info(procurement_budget_allocations)');
+      final pInfo = await db.rawQuery(
+        'PRAGMA table_info(procurement_budget_allocations)',
+      );
       final pCols = pInfo.map((c) => c['name'] as String).toSet();
       if (!pCols.contains('bag_override')) {
-        await db.execute('ALTER TABLE procurement_budget_allocations ADD COLUMN bag_override REAL;');
+        await db.execute(
+          'ALTER TABLE procurement_budget_allocations ADD COLUMN bag_override REAL;',
+        );
       }
     } catch (_) {}
   }
@@ -127,19 +137,109 @@ class DatabaseHelper {
           opening_stock REAL NOT NULL DEFAULT 0,
           received_stock REAL NOT NULL DEFAULT 0,
           stock_unit TEXT NOT NULL DEFAULT 'Meters',
+          region_id INTEGER DEFAULT 1,
+          region_name TEXT DEFAULT 'Puducherry',
           source_academic_year_id INTEGER,
           remarks TEXT,
           updated_at TEXT NOT NULL,
-          UNIQUE(academic_year_id, scheme_type, item_id),
+          UNIQUE(academic_year_id, scheme_type, item_id, region_name),
           FOREIGN KEY (academic_year_id) REFERENCES academic_years (id) ON DELETE CASCADE
         );
       ''');
 
-      final tableInfo = await db.rawQuery('PRAGMA table_info(warehouse_stock_entries)');
+      final tableInfo = await db.rawQuery(
+        'PRAGMA table_info(warehouse_stock_entries)',
+      );
       final colNames = tableInfo.map((c) => c['name'] as String).toSet();
       if (!colNames.contains('stock_unit')) {
-        await db.execute("ALTER TABLE warehouse_stock_entries ADD COLUMN stock_unit TEXT NOT NULL DEFAULT 'Meters';");
+        await db.execute(
+          "ALTER TABLE warehouse_stock_entries ADD COLUMN stock_unit TEXT NOT NULL DEFAULT 'Meters';",
+        );
       }
+      if (!colNames.contains('region_id')) {
+        await db.execute(
+          "ALTER TABLE warehouse_stock_entries ADD COLUMN region_id INTEGER DEFAULT 1;",
+        );
+      }
+      if (!colNames.contains('region_name')) {
+        await db.execute(
+          "ALTER TABLE warehouse_stock_entries ADD COLUMN region_name TEXT DEFAULT 'Puducherry';",
+        );
+      }
+
+      // Check if table has UNIQUE constraint containing region_name
+      final masterRes = await db.rawQuery(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='warehouse_stock_entries'",
+      );
+      if (masterRes.isNotEmpty) {
+        final sql = masterRes.first['sql'] as String? ?? '';
+        final cleanSql = sql.replaceAll(' ', '').replaceAll('\n', '').replaceAll('\r', '');
+        final hasRegionInUnique = cleanSql.contains('UNIQUE(academic_year_id,scheme_type,item_id,region_name)') ||
+            cleanSql.contains('UNIQUE(academic_year_id,scheme_type,region_name,item_id)');
+        if (!hasRegionInUnique) {
+          await db.execute('PRAGMA foreign_keys = OFF;');
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS warehouse_stock_entries_migration (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              academic_year_id INTEGER NOT NULL,
+              scheme_type TEXT NOT NULL,
+              item_id INTEGER NOT NULL,
+              opening_stock REAL NOT NULL DEFAULT 0,
+              received_stock REAL NOT NULL DEFAULT 0,
+              stock_unit TEXT NOT NULL DEFAULT 'Meters',
+              region_id INTEGER DEFAULT 1,
+              region_name TEXT DEFAULT 'Puducherry',
+              source_academic_year_id INTEGER,
+              remarks TEXT,
+              updated_at TEXT NOT NULL,
+              UNIQUE(academic_year_id, scheme_type, item_id, region_name),
+              FOREIGN KEY (academic_year_id) REFERENCES academic_years (id) ON DELETE CASCADE
+            );
+          ''');
+          await db.execute('''
+            INSERT OR IGNORE INTO warehouse_stock_entries_migration (id, academic_year_id, scheme_type, item_id, opening_stock, received_stock, stock_unit, region_id, region_name, source_academic_year_id, remarks, updated_at)
+            SELECT id, academic_year_id, scheme_type, item_id, opening_stock, received_stock, 
+                   COALESCE(stock_unit, 'Meters'), 
+                   COALESCE(region_id, 1), 
+                   COALESCE(region_name, 'Puducherry'), 
+                   source_academic_year_id, remarks, updated_at
+            FROM warehouse_stock_entries;
+          ''');
+          await db.execute('DROP TABLE warehouse_stock_entries;');
+          await db.execute(
+            'ALTER TABLE warehouse_stock_entries_migration RENAME TO warehouse_stock_entries;',
+          );
+          await db.execute('PRAGMA foreign_keys = ON;');
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> ensureZoneHeadStockSchemaPublic() async {
+    final db = await database;
+    await _ensureZoneHeadStockSchema(db);
+  }
+
+  Future<void> _ensureZoneHeadStockSchema(Database db) async {
+    try {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS zone_head_stock_entries (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          academic_year_id INTEGER NOT NULL,
+          scheme_type TEXT NOT NULL,
+          zone_id INTEGER NOT NULL,
+          item_id INTEGER NOT NULL,
+          opening_stock REAL NOT NULL DEFAULT 0,
+          allocated_stock REAL NOT NULL DEFAULT 0,
+          stock_unit TEXT NOT NULL DEFAULT 'Units',
+          source_academic_year_id INTEGER,
+          remarks TEXT,
+          updated_at TEXT NOT NULL,
+          UNIQUE(academic_year_id, scheme_type, zone_id, item_id),
+          FOREIGN KEY (academic_year_id) REFERENCES academic_years (id) ON DELETE CASCADE,
+          FOREIGN KEY (zone_id) REFERENCES zones (id) ON DELETE CASCADE
+        );
+      ''');
     } catch (_) {}
   }
 
@@ -277,6 +377,14 @@ class DatabaseHelper {
             page_count INTEGER NOT NULL DEFAULT 80,
             rate REAL NOT NULL DEFAULT 0.0,
             total_stock INTEGER NOT NULL DEFAULT 0,
+            applicable_classes TEXT,
+            is_elective INTEGER NOT NULL DEFAULT 0,
+            class_11_count INTEGER NOT NULL DEFAULT 0,
+            class_11_acc_count INTEGER NOT NULL DEFAULT 0,
+            class_12_count INTEGER NOT NULL DEFAULT 0,
+            class_12_acc_count INTEGER NOT NULL DEFAULT 0,
+            elective_regions TEXT NOT NULL DEFAULT 'All Regions',
+            elective_region_counts TEXT,
             FOREIGN KEY (class_level_id) REFERENCES class_levels (id) ON DELETE CASCADE
           );
         ''');
@@ -483,7 +591,8 @@ class DatabaseHelper {
         description TEXT,
         unit TEXT NOT NULL DEFAULT 'Meters',
         rate_per_meter REAL NOT NULL DEFAULT 0.0,
-        item_type TEXT NOT NULL DEFAULT 'Garment'
+        item_type TEXT NOT NULL DEFAULT 'Garment',
+        is_active INTEGER NOT NULL DEFAULT 1
       );
     ''');
 
@@ -541,6 +650,16 @@ class DatabaseHelper {
         medium TEXT NOT NULL DEFAULT 'English',
         rate REAL NOT NULL DEFAULT 0.0,
         total_stock INTEGER NOT NULL DEFAULT 0,
+        book_type TEXT NOT NULL DEFAULT 'GENERAL',
+        cross_syllabus_allowed INTEGER NOT NULL DEFAULT 0,
+        applicable_classes TEXT,
+        is_elective INTEGER NOT NULL DEFAULT 0,
+        class_11_count INTEGER NOT NULL DEFAULT 0,
+        class_11_acc_count INTEGER NOT NULL DEFAULT 0,
+        class_12_count INTEGER NOT NULL DEFAULT 0,
+        class_12_acc_count INTEGER NOT NULL DEFAULT 0,
+        elective_regions TEXT NOT NULL DEFAULT 'All Regions',
+        elective_region_counts TEXT,
         FOREIGN KEY (class_level_id) REFERENCES class_levels (id) ON DELETE CASCADE
       );
     ''');
@@ -586,6 +705,14 @@ class DatabaseHelper {
         page_count INTEGER NOT NULL DEFAULT 80,
         rate REAL NOT NULL DEFAULT 0.0,
         total_stock INTEGER NOT NULL DEFAULT 0,
+        applicable_classes TEXT,
+        is_elective INTEGER NOT NULL DEFAULT 0,
+        class_11_count INTEGER NOT NULL DEFAULT 0,
+        class_11_acc_count INTEGER NOT NULL DEFAULT 0,
+        class_12_count INTEGER NOT NULL DEFAULT 0,
+        class_12_acc_count INTEGER NOT NULL DEFAULT 0,
+        elective_regions TEXT NOT NULL DEFAULT 'All Regions',
+        elective_region_counts TEXT,
         FOREIGN KEY (class_level_id) REFERENCES class_levels (id) ON DELETE CASCADE
       );
     ''');
@@ -686,9 +813,7 @@ class DatabaseHelper {
       'Class 9',
       'Class 10',
       'Class 11',
-      'Class 11 (Acc)',
       'Class 12',
-      'Class 12 (Acc)',
     ];
     for (int i = 0; i < classes.length; i++) {
       await db.insert('class_levels', {
@@ -762,9 +887,7 @@ class DatabaseHelper {
       'Class 9',
       'Class 10',
       'Class 11',
-      'Class 11 (Acc)',
       'Class 12',
-      'Class 12 (Acc)',
     ];
 
     for (int i = 0; i < defaultClassLevels.length; i++) {
@@ -805,6 +928,121 @@ class DatabaseHelper {
     await _seedMasterDropdowns(db);
     await _ensureTextbookCrossSyllabusSchema(db);
     await _ensureNotebookElectiveSchema(db);
+
+    // Merge any notebook_items pointing to legacy 45/46 to 41/42
+    try {
+      await db.execute(
+        'UPDATE notebook_items SET class_level_id = 41 WHERE class_level_id = 45;',
+      );
+      await db.execute(
+        'UPDATE notebook_items SET class_level_id = 42 WHERE class_level_id = 46;',
+      );
+      await db.execute(
+        "DELETE FROM master_dropdown_options WHERE category = 'ClassLevel' AND (LOWER(value) LIKE '%11%acc%' OR LOWER(value) LIKE '%12%acc%');",
+      );
+
+      // Clean up legacy redundant E_ACC_ duplicate notebook items
+      final dupCodes = [
+        'E_ACC_DIARY11',
+        'E_ACC_LONGRULED11',
+        'E_ACC_LONGUNRULED11',
+        'E_ACC_DIARY12',
+        'E_ACC_LONGRULED12',
+        'E_ACC_LONGUNRULED12',
+        'E_ACC_ACCTS11',
+        'E_ACC_ACCTS12',
+      ];
+      for (var code in dupCodes) {
+        final items = await db.query(
+          'notebook_items',
+          where: 'code = ?',
+          whereArgs: [code],
+        );
+        for (var item in items) {
+          final id = item['id'] as int;
+          await db.delete(
+            'warehouse_stock_entries',
+            where: 'item_id = ? AND scheme_type = ?',
+            whereArgs: [id, 'NOTEBOOK'],
+          );
+          await db.delete(
+            'notebook_configurations',
+            where: 'notebook_item_id = ?',
+            whereArgs: [id],
+          );
+          await db.delete(
+            'notebook_distributions',
+            where: 'notebook_item_id = ?',
+            whereArgs: [id],
+          );
+          await db.delete('notebook_items', where: 'id = ?', whereArgs: [id]);
+        }
+      }
+
+      await db.execute(
+        "DELETE FROM notebook_configurations WHERE class_level_id IN (45, 46);",
+      );
+
+      await db.execute(
+        "UPDATE notebook_items SET class_level_id = 41, applicable_classes = 'Class 11' WHERE code IN ('E_LONGRULED11', 'E_LONGUNRULED11');",
+      );
+      await db.execute(
+        "UPDATE notebook_items SET class_level_id = 42, applicable_classes = 'Class 12' WHERE code IN ('E_LONGRULED12', 'E_LONGUNRULED12');",
+      );
+      await db.execute(
+        "UPDATE notebook_items SET class_level_id = 41, applicable_classes = 'Class 11, Class 12' WHERE code = 'E_ACC_ACCTS';",
+      );
+
+      // Ensure configurations exist for Class 11 and Class 12
+      final configsToEnsure = [
+        {'code': 'E_DIARY1', 'c11_qty': 1, 'c12_qty': 1},
+        {'code': 'E_LONGRULED11', 'c11_qty': 8, 'c12_qty': 0},
+        {'code': 'E_LONGUNRULED11', 'c11_qty': 2, 'c12_qty': 0},
+        {'code': 'E_LONGRULED12', 'c11_qty': 0, 'c12_qty': 8},
+        {'code': 'E_LONGUNRULED12', 'c11_qty': 0, 'c12_qty': 2},
+        {'code': 'E_ACC_ACCTS', 'c11_qty': 1, 'c12_qty': 1},
+      ];
+      for (var conf in configsToEnsure) {
+        final nbs = await db.query(
+          'notebook_items',
+          where: 'code = ?',
+          whereArgs: [conf['code']],
+        );
+        if (nbs.isNotEmpty) {
+          final nbId = nbs.first['id'] as int;
+          final c11Qty = conf['c11_qty'] as int;
+          final c12Qty = conf['c12_qty'] as int;
+          if (c11Qty > 0) {
+            final ex = await db.query(
+              'notebook_configurations',
+              where: 'class_level_id = ? AND notebook_item_id = ?',
+              whereArgs: [41, nbId],
+            );
+            if (ex.isEmpty) {
+              await db.insert('notebook_configurations', {
+                'class_level_id': 41,
+                'notebook_item_id': nbId,
+                'quantity_per_student': c11Qty,
+              });
+            }
+          }
+          if (c12Qty > 0) {
+            final ex = await db.query(
+              'notebook_configurations',
+              where: 'class_level_id = ? AND notebook_item_id = ?',
+              whereArgs: [42, nbId],
+            );
+            if (ex.isEmpty) {
+              await db.insert('notebook_configurations', {
+                'class_level_id': 42,
+                'notebook_item_id': nbId,
+                'quantity_per_student': c12Qty,
+              });
+            }
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _ensureNotebookElectiveSchema(Database db) async {
@@ -813,28 +1051,44 @@ class DatabaseHelper {
       final nbCols = nbInfo.map((c) => c['name'] as String).toSet();
 
       if (!nbCols.contains('applicable_classes')) {
-        await db.execute('ALTER TABLE notebook_items ADD COLUMN applicable_classes TEXT;');
+        await db.execute(
+          'ALTER TABLE notebook_items ADD COLUMN applicable_classes TEXT;',
+        );
       }
       if (!nbCols.contains('is_elective')) {
-        await db.execute('ALTER TABLE notebook_items ADD COLUMN is_elective INTEGER NOT NULL DEFAULT 0;');
+        await db.execute(
+          'ALTER TABLE notebook_items ADD COLUMN is_elective INTEGER NOT NULL DEFAULT 0;',
+        );
       }
       if (!nbCols.contains('class_11_count')) {
-        await db.execute('ALTER TABLE notebook_items ADD COLUMN class_11_count INTEGER NOT NULL DEFAULT 0;');
+        await db.execute(
+          'ALTER TABLE notebook_items ADD COLUMN class_11_count INTEGER NOT NULL DEFAULT 0;',
+        );
       }
       if (!nbCols.contains('class_11_acc_count')) {
-        await db.execute('ALTER TABLE notebook_items ADD COLUMN class_11_acc_count INTEGER NOT NULL DEFAULT 0;');
+        await db.execute(
+          'ALTER TABLE notebook_items ADD COLUMN class_11_acc_count INTEGER NOT NULL DEFAULT 0;',
+        );
       }
       if (!nbCols.contains('class_12_count')) {
-        await db.execute('ALTER TABLE notebook_items ADD COLUMN class_12_count INTEGER NOT NULL DEFAULT 0;');
+        await db.execute(
+          'ALTER TABLE notebook_items ADD COLUMN class_12_count INTEGER NOT NULL DEFAULT 0;',
+        );
       }
       if (!nbCols.contains('class_12_acc_count')) {
-        await db.execute('ALTER TABLE notebook_items ADD COLUMN class_12_acc_count INTEGER NOT NULL DEFAULT 0;');
+        await db.execute(
+          'ALTER TABLE notebook_items ADD COLUMN class_12_acc_count INTEGER NOT NULL DEFAULT 0;',
+        );
       }
       if (!nbCols.contains('elective_regions')) {
-        await db.execute("ALTER TABLE notebook_items ADD COLUMN elective_regions TEXT NOT NULL DEFAULT 'All Regions';");
+        await db.execute(
+          "ALTER TABLE notebook_items ADD COLUMN elective_regions TEXT NOT NULL DEFAULT 'All Regions';",
+        );
       }
       if (!nbCols.contains('elective_region_counts')) {
-        await db.execute('ALTER TABLE notebook_items ADD COLUMN elective_region_counts TEXT;');
+        await db.execute(
+          'ALTER TABLE notebook_items ADD COLUMN elective_region_counts TEXT;',
+        );
       }
     } catch (_) {}
   }
@@ -894,6 +1148,11 @@ class DatabaseHelper {
           "ALTER TABLE textbooks ADD COLUMN elective_region_counts TEXT;",
         );
       }
+      if (!tCols.contains('is_vocational')) {
+        await db.execute(
+          "ALTER TABLE textbooks ADD COLUMN is_vocational INTEGER NOT NULL DEFAULT 0;",
+        );
+      }
 
       // Auto-qualify Samacheer Language / Tamil textbooks
       await db.execute('''
@@ -905,11 +1164,15 @@ class DatabaseHelper {
     } catch (_) {}
 
     try {
-      final dInfo = await db.rawQuery('PRAGMA table_info(textbook_distributions)');
+      final dInfo = await db.rawQuery(
+        'PRAGMA table_info(textbook_distributions)',
+      );
       final dCols = dInfo.map((c) => c['name'] as String).toSet();
 
       if (!dCols.contains('class_name')) {
-        await db.execute('ALTER TABLE textbook_distributions ADD COLUMN class_name TEXT;');
+        await db.execute(
+          'ALTER TABLE textbook_distributions ADD COLUMN class_name TEXT;',
+        );
       }
       if (!dCols.contains('cross_syllabus')) {
         await db.execute(
@@ -944,10 +1207,19 @@ class DatabaseHelper {
       final uInfo = await db.rawQuery('PRAGMA table_info(uniform_items)');
       final uCols = uInfo.map((c) => c['name'] as String).toSet();
       if (!uCols.contains('rate_per_meter')) {
-        await db.execute('ALTER TABLE uniform_items ADD COLUMN rate_per_meter REAL NOT NULL DEFAULT 0.0;');
+        await db.execute(
+          'ALTER TABLE uniform_items ADD COLUMN rate_per_meter REAL NOT NULL DEFAULT 0.0;',
+        );
       }
       if (!uCols.contains('item_type')) {
-        await db.execute("ALTER TABLE uniform_items ADD COLUMN item_type TEXT NOT NULL DEFAULT 'Garment';");
+        await db.execute(
+          "ALTER TABLE uniform_items ADD COLUMN item_type TEXT NOT NULL DEFAULT 'Garment';",
+        );
+      }
+      if (!uCols.contains('is_active')) {
+        await db.execute(
+          "ALTER TABLE uniform_items ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;",
+        );
       }
     } catch (_) {}
   }
@@ -1018,10 +1290,14 @@ class DatabaseHelper {
       final bInfo = await db.rawQuery('PRAGMA table_info(actual_budgets)');
       final bCols = bInfo.map((c) => c['name'] as String).toSet();
       if (!bCols.contains('shoe_budget')) {
-        await db.execute('ALTER TABLE actual_budgets ADD COLUMN shoe_budget REAL NOT NULL DEFAULT 0.0;');
+        await db.execute(
+          'ALTER TABLE actual_budgets ADD COLUMN shoe_budget REAL NOT NULL DEFAULT 0.0;',
+        );
       }
       if (!bCols.contains('bag_budget')) {
-        await db.execute('ALTER TABLE actual_budgets ADD COLUMN bag_budget REAL NOT NULL DEFAULT 0.0;');
+        await db.execute(
+          'ALTER TABLE actual_budgets ADD COLUMN bag_budget REAL NOT NULL DEFAULT 0.0;',
+        );
       }
 
       // 4. Actual Textbook Prices (Year-specific actual book price)
@@ -1216,25 +1492,55 @@ class DatabaseHelper {
   Future<void> clearEstimationData({int? academicYearId}) async {
     final db = await database;
     await db.transaction((txn) async {
-      final whereClause = academicYearId != null ? 'academic_year_id = ?' : null;
+      final whereClause = academicYearId != null
+          ? 'academic_year_id = ?'
+          : null;
       final whereArgs = academicYearId != null ? [academicYearId] : null;
 
       if (academicYearId != null) {
-        await txn.rawDelete('''
+        await txn.rawDelete(
+          '''
           DELETE FROM caste_student_counts
           WHERE student_count_id IN (
             SELECT id FROM student_counts WHERE academic_year_id = ?
           )
-        ''', [academicYearId]);
+        ''',
+          [academicYearId],
+        );
       } else {
         await txn.delete('caste_student_counts');
       }
 
-      await txn.delete('student_counts', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('uniform_distributions', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('textbook_distributions', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('notebook_distributions', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('warehouse_stock_entries', where: whereClause, whereArgs: whereArgs);
+      await txn.delete(
+        'student_counts',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'uniform_distributions',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'textbook_distributions',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'notebook_distributions',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'warehouse_stock_entries',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'zone_head_stock_entries',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
     });
   }
 
@@ -1242,31 +1548,80 @@ class DatabaseHelper {
   Future<void> clearActualData({int? academicYearId}) async {
     final db = await database;
     await db.transaction((txn) async {
-      final whereClause = academicYearId != null ? 'academic_year_id = ?' : null;
+      final whereClause = academicYearId != null
+          ? 'academic_year_id = ?'
+          : null;
       final whereArgs = academicYearId != null ? [academicYearId] : null;
 
       if (academicYearId != null) {
-        await txn.rawDelete('''
+        await txn.rawDelete(
+          '''
           DELETE FROM actual_caste_student_counts
           WHERE actual_student_count_id IN (
             SELECT id FROM actual_student_counts WHERE academic_year_id = ?
           )
-        ''', [academicYearId]);
+        ''',
+          [academicYearId],
+        );
       } else {
         await txn.delete('actual_caste_student_counts');
       }
 
-      await txn.delete('actual_student_counts', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('actual_uniform_distributions', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('actual_textbook_distributions', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('actual_notebook_distributions', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('actual_procurements', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('actual_stock_transactions', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('actual_uniform_prices', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('actual_textbook_prices', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('actual_notebook_prices', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('actual_year_closures', where: whereClause, whereArgs: whereArgs);
-      await txn.delete('actual_budgets', where: whereClause, whereArgs: whereArgs);
+      await txn.delete(
+        'actual_student_counts',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'actual_uniform_distributions',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'actual_textbook_distributions',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'actual_notebook_distributions',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'actual_procurements',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'actual_stock_transactions',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'actual_uniform_prices',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'actual_textbook_prices',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'actual_notebook_prices',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'actual_year_closures',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
+      await txn.delete(
+        'actual_budgets',
+        where: whereClause,
+        whereArgs: whereArgs,
+      );
     });
   }
 
@@ -1304,6 +1659,8 @@ class DatabaseHelper {
       'academic_years',
       'master_dropdown_options',
       'class_levels',
+      'zone_head_stock_entries',
+      'warehouse_stock_entries',
     ];
     await db.transaction((txn) async {
       for (var t in tables) {
@@ -1312,5 +1669,177 @@ class DatabaseHelper {
         } catch (_) {}
       }
     });
+  }
+
+  /// Wipes all operational data and seeds exactly 1 school with 1 census across all classes with Exercise Notebooks enabled
+  Future<void> wipeAndSeedSingleSchoolExerciseTestData() async {
+    final db = await database;
+    await executeWipeAndSeedSingleSchool(db);
+  }
+
+  /// Reusable static executor to wipe and seed single-school testing environment
+  static Future<void> executeWipeAndSeedSingleSchool(Database db) async {
+    final operationalTables = [
+      'actual_year_closures',
+      'actual_stock_transactions',
+      'actual_procurements',
+      'actual_notebook_distributions',
+      'actual_uniform_distributions',
+      'actual_textbook_distributions',
+      'actual_textbook_prices',
+      'actual_budgets',
+      'actual_caste_student_counts',
+      'actual_student_counts',
+      'school_benefit_settings',
+      'caste_student_counts',
+      'student_counts',
+      'notebook_distributions',
+      'textbook_distributions',
+      'uniform_distributions',
+      'warehouse_stock_entries',
+      'zone_head_stock_entries',
+      'schools',
+    ];
+
+    await db.transaction((txn) async {
+      for (var t in operationalTables) {
+        try {
+          await txn.delete(t);
+        } catch (_) {}
+      }
+    });
+
+    // 1. Academic Year
+    int ayId = 8;
+    final ayRows = await db.query('academic_years', where: 'is_active = 1', limit: 1);
+    if (ayRows.isNotEmpty) {
+      ayId = ayRows.first['id'] as int;
+    } else {
+      final anyAy = await db.query('academic_years', orderBy: 'id DESC', limit: 1);
+      if (anyAy.isNotEmpty) {
+        ayId = anyAy.first['id'] as int;
+        await db.update('academic_years', {'is_active': 1}, where: 'id = ?', whereArgs: [ayId]);
+      } else {
+        ayId = await db.insert('academic_years', {
+          'name': '2027-2028',
+          'start_date': '2027-06-01',
+          'end_date': '2028-05-31',
+          'is_active': 1,
+          'is_archived': 0,
+          'created_at': DateTime.now().toIso8601String(),
+          'updated_at': DateTime.now().toIso8601String(),
+        });
+      }
+    }
+
+    // 2. Region & Zone
+    int zoneId = 38;
+    final zoneRows = await db.query('zones', limit: 1);
+    if (zoneRows.isNotEmpty) {
+      zoneId = zoneRows.first['id'] as int;
+    } else {
+      int regId = 9;
+      final regRows = await db.query('regions', limit: 1);
+      if (regRows.isNotEmpty) {
+        regId = regRows.first['id'] as int;
+      } else {
+        regId = await db.insert('regions', {
+          'name': 'PUDUCHERRY',
+          'code': 'PY01',
+          'status': 'Active',
+          'created_at': DateTime.now().toIso8601String(),
+          'updated_at': DateTime.now().toIso8601String(),
+        });
+      }
+      zoneId = await db.insert('zones', {
+        'region_id': regId,
+        'name': 'DIS, ZONE 1',
+        'code': '1',
+        'status': 'Active',
+        'created_at': DateTime.now().toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+      });
+    }
+
+    // 3. Caste Categories
+    int scId = 6;
+    int oebcId = 7;
+    final scRows = await db.query('caste_categories', where: "UPPER(code) = 'SC'");
+    if (scRows.isNotEmpty) {
+      scId = scRows.first['id'] as int;
+    } else {
+      scId = await db.insert('caste_categories', {'name': 'Scheduled Caste', 'code': 'SC'});
+    }
+    final oebcRows = await db.query('caste_categories', where: "UPPER(code) = 'OEBC'");
+    if (oebcRows.isNotEmpty) {
+      oebcId = oebcRows.first['id'] as int;
+    } else {
+      oebcId = await db.insert('caste_categories', {'name': 'Other Economically Backward Class', 'code': 'OEBC'});
+    }
+
+    // 4. Insert Exactly ONE School
+    final schoolId = await db.insert('schools', {
+      'udise_code': '34020100101',
+      'name': 'MODEL GOVERNMENT HIGHER SECONDARY SCHOOL, PUDUCHERRY',
+      'zone_id': zoneId,
+      'management_type': 'Government',
+      'status': 'Active',
+      'created_at': DateTime.now().toIso8601String(),
+      'updated_at': DateTime.now().toIso8601String(),
+    });
+
+    // 5. Insert School Benefit Settings for this school
+    await db.insert('school_benefit_settings', {
+      'school_id': schoolId,
+      'uniform_enabled': 0,
+      'uniform_classes': '',
+      'ncert_enabled': 0,
+      'ncert_classes': '',
+      'samacheer_enabled': 0,
+      'samacheer_classes': '',
+      'notebook_enabled': 1,
+      'cursive_notebook_enabled': 0,
+      'cursive_notebook_classes': '',
+      'exercise_notebook_enabled': 1,
+      'exercise_notebook_classes': 'LKG,UKG,Class 1,Class 2,Class 3,Class 4,Class 5,Class 6,Class 7,Class 8,Class 9,Class 10,Class 11,Class 12',
+    });
+
+    // 6. Insert ONE Census across all classes
+    final classLevels = await db.query('class_levels', orderBy: 'display_order ASC');
+    final validClasses = classLevels.where((cl) {
+      final name = (cl['name'] as String? ?? '').trim().toLowerCase();
+      return !name.contains('(acc)');
+    }).toList();
+
+    final nowStr = DateTime.now().toIso8601String();
+    for (var cl in validClasses) {
+      final clId = cl['id'] as int;
+      // 10 OEBC (5 boys, 5 girls) + 10 SC (5 boys, 5 girls) = 20 students per class
+      final scHeaderId = await db.insert('student_counts', {
+        'school_id': schoolId,
+        'academic_year_id': ayId,
+        'class_level_id': clId,
+        'boys_count': 10,
+        'girls_count': 10,
+        'created_at': nowStr,
+        'updated_at': nowStr,
+      });
+
+      // OEBC caste counts
+      await db.insert('caste_student_counts', {
+        'student_count_id': scHeaderId,
+        'caste_category_id': oebcId,
+        'boys_count': 5,
+        'girls_count': 5,
+      });
+
+      // SC caste counts
+      await db.insert('caste_student_counts', {
+        'student_count_id': scHeaderId,
+        'caste_category_id': scId,
+        'boys_count': 5,
+        'girls_count': 5,
+      });
+    }
   }
 }

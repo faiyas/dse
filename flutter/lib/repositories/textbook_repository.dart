@@ -21,7 +21,9 @@ class TextbookItemModel {
   final int class12Count;
   final int class12AccCount;
   final String electiveRegions; // 'All Regions' or 'Puducherry, Karaikal' etc.
-  final String? electiveRegionCounts; // JSON string e.g. '{"Puducherry": {"class_11": 15, "class_11_acc": 10, "class_12": 20, "class_12_acc": 12}}'
+  final String?
+  electiveRegionCounts; // JSON string e.g. '{"Puducherry": {"class_11": 15, "class_11_acc": 10, "class_12": 20, "class_12_acc": 12}}'
+  final bool isVocational;
 
   TextbookItemModel({
     required this.id,
@@ -44,6 +46,7 @@ class TextbookItemModel {
     this.class12AccCount = 0,
     this.electiveRegions = 'All Regions',
     this.electiveRegionCounts,
+    this.isVocational = false,
   });
 
   bool get isLanguage =>
@@ -54,16 +57,19 @@ class TextbookItemModel {
 
   bool get isElectiveSubject =>
       isElective ||
-      ((applicableClasses != null && (applicableClasses!.contains('11') || applicableClasses!.contains('12'))) &&
+      ((applicableClasses != null &&
+              (applicableClasses!.contains('11') ||
+                  applicableClasses!.contains('12'))) &&
           !isLanguage);
 
   bool get isCrossSyllabusEligible =>
-      (syllabus.toLowerCase().contains('samacheer') && (crossSyllabusAllowed || isLanguage));
+      (syllabus.toLowerCase().contains('samacheer') &&
+      (crossSyllabusAllowed || isLanguage));
 
   String get displayClassName =>
       (applicableClasses != null && applicableClasses!.trim().isNotEmpty)
-          ? applicableClasses!
-          : className;
+      ? applicableClasses!
+      : className;
 
   List<String> get classList {
     if (applicableClasses != null && applicableClasses!.trim().isNotEmpty) {
@@ -86,11 +92,37 @@ class TextbookItemModel {
         final Map<String, Map<String, int>> result = {};
         decoded.forEach((key, val) {
           if (val is Map) {
-            final c11 = (val['class_11'] as num? ?? val['11'] as num? ?? 0).toInt();
-            final c11Acc = (val['class_11_acc'] as num? ?? val['11_acc'] as num? ?? val['11acc'] as num? ?? 0).toInt();
-            final c12 = (val['class_12'] as num? ?? val['12'] as num? ?? 0).toInt();
-            final c12Acc = (val['class_12_acc'] as num? ?? val['12_acc'] as num? ?? val['12acc'] as num? ?? 0).toInt();
-            result[key.toString().toLowerCase()] = {
+            final c11 = (val['class_11'] as num? ?? val['11'] as num? ?? 0)
+                .toInt();
+            final c11Acc =
+                (val['class_11_acc'] as num? ??
+                        val['11_acc'] as num? ??
+                        val['11acc'] as num? ??
+                        0)
+                    .toInt();
+            final c12 = (val['class_12'] as num? ?? val['12'] as num? ?? 0)
+                .toInt();
+            final c12Acc =
+                (val['class_12_acc'] as num? ??
+                        val['12_acc'] as num? ??
+                        val['12acc'] as num? ??
+                        0)
+                    .toInt();
+            final rawKey = key.toString().trim();
+            final lowerKey = rawKey.toLowerCase();
+            String standardRegion = rawKey;
+            if (lowerKey.contains('pudu')) {
+              standardRegion = 'Puducherry';
+            } else if (lowerKey.contains('karai')) {
+              standardRegion = 'Karaikal';
+            } else if (lowerKey.contains('mahe')) {
+              standardRegion = 'Mahe';
+            } else if (lowerKey.contains('yanam')) {
+              standardRegion = 'Yanam';
+            } else if (rawKey.isNotEmpty) {
+              standardRegion = rawKey[0].toUpperCase() + rawKey.substring(1);
+            }
+            result[standardRegion] = {
               'class_11': c11,
               'class_11_acc': c11Acc,
               'class_12': c12,
@@ -117,12 +149,16 @@ class TextbookItemModel {
     final c12Acc = (map['class_12_acc_count'] as num? ?? 0).toInt();
     final elecRegions = (map['elective_regions'] as String?) ?? 'All Regions';
     final elecRegionCounts = map['elective_region_counts'] as String?;
+    final isVoc = (map['is_vocational'] as int? ?? 0) == 1 ||
+        syl.toUpperCase() == 'VOCATIONAL';
 
-    final isLang = bType.toUpperCase() == 'LANGUAGE' ||
+    final isLang =
+        bType.toUpperCase() == 'LANGUAGE' ||
         subj.toLowerCase().contains('tamil') ||
         name.toLowerCase().contains('tamil');
 
-    final isCross = syl.toLowerCase().contains('samacheer') && (crossAllowed || isLang);
+    final isCross =
+        syl.toLowerCase().contains('samacheer') && (crossAllowed || isLang);
 
     return TextbookItemModel(
       id: map['id'] as int,
@@ -145,6 +181,7 @@ class TextbookItemModel {
       class12AccCount: c12Acc,
       electiveRegions: elecRegions,
       electiveRegionCounts: elecRegionCounts,
+      isVocational: isVoc,
     );
   }
 }
@@ -233,7 +270,15 @@ class TextbookRepository {
     await _dbHelper.ensureTextbookConfigSchemaPublic();
     final db = await _dbHelper.database;
     String sql = '''
-      SELECT tb.*, cl.name as class_name, cl.display_order
+      SELECT tb.*, cl.name as class_name, cl.display_order,
+             COALESCE(
+               (SELECT (wse.opening_stock + wse.received_stock)
+                FROM warehouse_stock_entries wse 
+                WHERE (wse.scheme_type = 'TEXTBOOK' OR wse.scheme_type = 'NCERT' OR wse.scheme_type = 'SAMACHEER') AND wse.item_id = tb.id 
+                ORDER BY wse.id DESC LIMIT 1),
+               tb.total_stock, 
+               0
+             ) as total_stock
       FROM textbooks tb
       JOIN class_levels cl ON tb.class_level_id = cl.id
     ''';
@@ -248,7 +293,8 @@ class TextbookRepository {
            OR tb.cross_syllabus_allowed = 1 
            OR (tb.syllabus LIKE '%Samacheer%' AND (tb.book_type = 'LANGUAGE' OR LOWER(tb.subject) LIKE '%tamil%' OR LOWER(tb.name) LIKE '%tamil%')))
         ''');
-      } else if (syllabusFilter == 'Samacheer' && excludeCrossSyllabusForSamacheer) {
+      } else if (syllabusFilter == 'Samacheer' &&
+          excludeCrossSyllabusForSamacheer) {
         whereClauses.add('''
           (tb.syllabus LIKE '%Samacheer%' 
            AND tb.cross_syllabus_allowed = 0 
@@ -264,22 +310,32 @@ class TextbookRepository {
     if (classLevelId != null) {
       whereClauses.add('tb.class_level_id = ?');
       args.add(classLevelId);
-    } else if (classFilter != null && classFilter.isNotEmpty && classFilter != 'All Classes') {
+    } else if (classFilter != null &&
+        classFilter.isNotEmpty &&
+        classFilter != 'All Classes') {
       final cfLower = classFilter.toLowerCase();
-      if (cfLower.contains('pre-primary') || cfLower.contains('lkg') && cfLower.contains('ukg')) {
-        whereClauses.add("(LOWER(cl.name) LIKE '%lkg%' OR LOWER(cl.name) LIKE '%ukg%')");
+      if (cfLower.contains('pre-primary') ||
+          cfLower.contains('lkg') && cfLower.contains('ukg')) {
+        whereClauses.add(
+          "(LOWER(cl.name) LIKE '%lkg%' OR LOWER(cl.name) LIKE '%ukg%')",
+        );
       } else if (cfLower.contains('primary (i to v)') || cfLower == 'primary') {
         whereClauses.add("(cl.display_order BETWEEN 3 AND 7)");
       } else if (cfLower.contains('middle') || cfLower.contains('vi to viii')) {
         whereClauses.add("(cl.display_order BETWEEN 8 AND 10)");
-      } else if (cfLower.contains('elementary') || cfLower.contains('i to viii')) {
+      } else if (cfLower.contains('elementary') ||
+          cfLower.contains('i to viii')) {
         whereClauses.add("(cl.display_order BETWEEN 3 AND 10)");
-      } else if (cfLower.contains('secondary (ix & x)') || cfLower == 'secondary') {
+      } else if (cfLower.contains('secondary (ix & x)') ||
+          cfLower == 'secondary') {
         whereClauses.add("(cl.display_order BETWEEN 11 AND 12)");
-      } else if (cfLower.contains('higher sec') || cfLower.contains('xi & xii')) {
+      } else if (cfLower.contains('higher sec') ||
+          cfLower.contains('xi & xii')) {
         whereClauses.add("(cl.display_order BETWEEN 13 AND 16)");
       } else {
-        whereClauses.add('(LOWER(cl.name) = ? OR LOWER(COALESCE(tb.applicable_classes, "")) LIKE ?)');
+        whereClauses.add(
+          '(LOWER(cl.name) = ? OR LOWER(COALESCE(tb.applicable_classes, "")) LIKE ?)',
+        );
         args.add(classFilter.toLowerCase());
         args.add('%${classFilter.toLowerCase()}%');
       }
@@ -320,13 +376,17 @@ class TextbookRepository {
     int class12AccCount = 0,
     String electiveRegions = 'All Regions',
     String? electiveRegionCounts,
+    bool isVocational = false,
   }) async {
     await _dbHelper.ensureTextbookConfigSchemaPublic();
     final db = await _dbHelper.database;
-    final isLang = bookType.toUpperCase() == 'LANGUAGE' ||
+    final isLang =
+        bookType.toUpperCase() == 'LANGUAGE' ||
         subject.toLowerCase().contains('tamil') ||
         name.toLowerCase().contains('tamil');
-    final isCross = syllabus.toLowerCase().contains('samacheer') && (crossSyllabusAllowed || isLang);
+    final isCross =
+        syllabus.toLowerCase().contains('samacheer') &&
+        (crossSyllabusAllowed || isLang);
 
     final tbId = await db.insert('textbooks', {
       'name': name,
@@ -347,9 +407,11 @@ class TextbookRepository {
       'class_12_acc_count': class12AccCount,
       'elective_regions': electiveRegions,
       'elective_region_counts': electiveRegionCounts,
+      'is_vocational': isVocational ? 1 : 0,
     });
 
-    final effectiveClassIds = (classLevelIds != null && classLevelIds.isNotEmpty)
+    final effectiveClassIds =
+        (classLevelIds != null && classLevelIds.isNotEmpty)
         ? classLevelIds
         : [classLevelId];
     for (var cId in effectiveClassIds) {
@@ -384,13 +446,17 @@ class TextbookRepository {
     int class12AccCount = 0,
     String electiveRegions = 'All Regions',
     String? electiveRegionCounts,
+    bool isVocational = false,
   }) async {
     await _dbHelper.ensureTextbookConfigSchemaPublic();
     final db = await _dbHelper.database;
-    final isLang = bookType.toUpperCase() == 'LANGUAGE' ||
+    final isLang =
+        bookType.toUpperCase() == 'LANGUAGE' ||
         subject.toLowerCase().contains('tamil') ||
         name.toLowerCase().contains('tamil');
-    final isCross = syllabus.toLowerCase().contains('samacheer') && (crossSyllabusAllowed || isLang);
+    final isCross =
+        syllabus.toLowerCase().contains('samacheer') &&
+        (crossSyllabusAllowed || isLang);
 
     final affected = await db.update(
       'textbooks',
@@ -413,13 +479,18 @@ class TextbookRepository {
         'class_12_acc_count': class12AccCount,
         'elective_regions': electiveRegions,
         'elective_region_counts': electiveRegionCounts,
+        'is_vocational': isVocational ? 1 : 0,
       },
       where: 'id = ?',
       whereArgs: [id],
     );
 
     if (classLevelIds != null && classLevelIds.isNotEmpty) {
-      await db.delete('textbook_configurations', where: 'textbook_id = ?', whereArgs: [id]);
+      await db.delete(
+        'textbook_configurations',
+        where: 'textbook_id = ?',
+        whereArgs: [id],
+      );
       for (var cId in classLevelIds) {
         await saveTextbookConfiguration(
           classLevelId: cId,
@@ -465,9 +536,11 @@ class TextbookRepository {
     List<dynamic> args = [academicYearId];
     if (syllabusFilter != null && syllabusFilter.isNotEmpty) {
       if (syllabusFilter == 'NCERT' && includeCrossSyllabusForNcert) {
-        sql += ''' AND (tb.syllabus LIKE '%NCERT%' OR tb.cross_syllabus_allowed = 1 OR td.cross_syllabus = 1 OR (tb.syllabus LIKE '%Samacheer%' AND (tb.book_type = 'LANGUAGE' OR LOWER(tb.subject) LIKE '%tamil%' OR LOWER(tb.subject) LIKE '%language%')))''';
+        sql +=
+            ''' AND (tb.syllabus LIKE '%NCERT%' OR tb.cross_syllabus_allowed = 1 OR td.cross_syllabus = 1 OR (tb.syllabus LIKE '%Samacheer%' AND (tb.book_type = 'LANGUAGE' OR LOWER(tb.subject) LIKE '%tamil%' OR LOWER(tb.subject) LIKE '%language%')))''';
       } else if (syllabusFilter == 'Samacheer') {
-        sql += ''' AND tb.syllabus LIKE '%Samacheer%' AND tb.cross_syllabus_allowed = 0 AND tb.book_type != 'LANGUAGE' AND LOWER(tb.subject) NOT LIKE '%tamil%' AND LOWER(tb.name) NOT LIKE '%tamil%' ''';
+        sql +=
+            ''' AND tb.syllabus LIKE '%Samacheer%' AND tb.cross_syllabus_allowed = 0 AND tb.book_type != 'LANGUAGE' AND LOWER(tb.subject) NOT LIKE '%tamil%' AND LOWER(tb.name) NOT LIKE '%tamil%' ''';
       } else {
         sql += ' AND tb.syllabus = ?';
         args.add(syllabusFilter);
@@ -476,37 +549,51 @@ class TextbookRepository {
     if (schoolId != null) {
       sql += ' AND td.school_id = ?';
       args.add(schoolId);
-    } else if (schoolFilter != null && schoolFilter.isNotEmpty && schoolFilter != 'All Schools') {
+    } else if (schoolFilter != null &&
+        schoolFilter.isNotEmpty &&
+        schoolFilter != 'All Schools') {
       sql += ' AND s.name = ?';
       args.add(schoolFilter);
     }
-    if (regionFilter != null && regionFilter.isNotEmpty && regionFilter != 'All Regions') {
+    if (regionFilter != null &&
+        regionFilter.isNotEmpty &&
+        regionFilter != 'All Regions') {
       sql += ' AND r.name = ?';
       args.add(regionFilter);
     }
-    if (zoneFilter != null && zoneFilter.isNotEmpty && zoneFilter != 'All Zones') {
+    if (zoneFilter != null &&
+        zoneFilter.isNotEmpty &&
+        zoneFilter != 'All Zones') {
       sql += ' AND z.name = ?';
       args.add(zoneFilter);
     }
     if (classLevelId != null) {
       sql += ' AND tb.class_level_id = ?';
       args.add(classLevelId);
-    } else if (classFilter != null && classFilter.isNotEmpty && classFilter != 'All Classes') {
+    } else if (classFilter != null &&
+        classFilter.isNotEmpty &&
+        classFilter != 'All Classes') {
       final cfLower = classFilter.toLowerCase();
-      if (cfLower.contains('pre-primary') || cfLower.contains('lkg') && cfLower.contains('ukg')) {
-        sql += " AND (LOWER(cl.name) LIKE '%lkg%' OR LOWER(cl.name) LIKE '%ukg%')";
+      if (cfLower.contains('pre-primary') ||
+          cfLower.contains('lkg') && cfLower.contains('ukg')) {
+        sql +=
+            " AND (LOWER(cl.name) LIKE '%lkg%' OR LOWER(cl.name) LIKE '%ukg%')";
       } else if (cfLower.contains('primary (i to v)') || cfLower == 'primary') {
         sql += " AND (cl.display_order BETWEEN 3 AND 7)";
       } else if (cfLower.contains('middle') || cfLower.contains('vi to viii')) {
         sql += " AND (cl.display_order BETWEEN 8 AND 10)";
-      } else if (cfLower.contains('elementary') || cfLower.contains('i to viii')) {
+      } else if (cfLower.contains('elementary') ||
+          cfLower.contains('i to viii')) {
         sql += " AND (cl.display_order BETWEEN 3 AND 10)";
-      } else if (cfLower.contains('secondary (ix & x)') || cfLower == 'secondary') {
+      } else if (cfLower.contains('secondary (ix & x)') ||
+          cfLower == 'secondary') {
         sql += " AND (cl.display_order BETWEEN 11 AND 12)";
-      } else if (cfLower.contains('higher sec') || cfLower.contains('xi & xii')) {
+      } else if (cfLower.contains('higher sec') ||
+          cfLower.contains('xi & xii')) {
         sql += " AND (cl.display_order BETWEEN 13 AND 16)";
       } else {
-        sql += ' AND (LOWER(cl.name) = ? OR LOWER(COALESCE(tb.applicable_classes, "")) LIKE ?)';
+        sql +=
+            ' AND (LOWER(cl.name) = ? OR LOWER(COALESCE(tb.applicable_classes, "")) LIKE ?)';
         args.add(classFilter.toLowerCase());
         args.add('%${classFilter.toLowerCase()}%');
       }
@@ -597,8 +684,13 @@ class TextbookRepository {
       whereArgs: [textbookId],
     );
 
-    final Set<int> classIds = configs.map((c) => c['class_level_id'] as int).toSet();
+    final Set<int> classIds = <int>{
+      for (var c in configs)
+        if (c['class_level_id'] != null) (c['class_level_id'] as num).toInt(),
+    };
     classIds.add(tbRes.first['class_level_id'] as int);
+
+    final Set<int> effectiveClassIds = Set<int>.from(classIds);
 
     int totalSc = 0;
     int totalOebc = 0;
@@ -612,7 +704,7 @@ class TextbookRepository {
 
     for (var row in scRes) {
       final cId = row['class_level_id'] as int;
-      if (classIds.contains(cId)) {
+      if (effectiveClassIds.contains(cId)) {
         final bCount = row['boys_count'] as int? ?? 0;
         final gCount = row['girls_count'] as int? ?? 0;
         final t = bCount + gCount;
@@ -700,19 +792,28 @@ class TextbookRepository {
     );
   }
 
-  Future<Map<int, Map<String, dynamic>>> getTextbookWarehouseStockSummary(int academicYearId, {String? syllabus}) async {
+  Future<Map<int, Map<String, dynamic>>> getTextbookWarehouseStockSummary(
+    int academicYearId, {
+    String? syllabus,
+  }) async {
     final db = await _dbHelper.database;
     final books = await getTextbooks(syllabusFilter: syllabus);
-    final dists = await db.rawQuery('''
+    final dists = await db.rawQuery(
+      '''
       SELECT textbook_id, SUM(sc_beneficiaries + oebc_beneficiaries) as total_target, SUM(distributed_quantity) as total_dist
       FROM textbook_distributions
       WHERE academic_year_id = ?
       GROUP BY textbook_id
-    ''', [academicYearId]);
+    ''',
+      [academicYearId],
+    );
 
     final Map<int, Map<String, dynamic>> result = {};
     for (var b in books) {
-      final match = dists.firstWhere((d) => d['textbook_id'] == b.id, orElse: () => {});
+      final match = dists.firstWhere(
+        (d) => d['textbook_id'] == b.id,
+        orElse: () => {},
+      );
       final totalTarget = (match['total_target'] as num? ?? 0).toInt();
       final totalDist = (match['total_dist'] as num? ?? 0).toInt();
       final available = b.totalStock - totalDist;

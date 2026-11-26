@@ -9,6 +9,7 @@ class UniformItemBreakdown {
   int totalSetsRequired;
   double totalMeters;
   double totalCost;
+  double availableStock;
 
   UniformItemBreakdown({
     required this.itemId,
@@ -19,6 +20,7 @@ class UniformItemBreakdown {
     this.totalSetsRequired = 0,
     this.totalMeters = 0.0,
     this.totalCost = 0.0,
+    this.availableStock = 0.0,
   });
 
   bool get isGarment => itemType.toLowerCase() == 'garment';
@@ -76,8 +78,12 @@ class SchoolUniformSummary {
       ? 0.0
       : (totalClothMeters - previousYearOldStockMeters);
 
+  double get totalFabricCost => itemBreakdown.values
+      .where((i) => i.itemType.toLowerCase() == 'garment')
+      .fold(0.0, (sum, i) => sum + i.totalCost);
+
   double get totalRequiredCost =>
-      totalTailoringCost + (netRequiredMeters * 100.0) + totalShoeCost + totalBagCost;
+      totalTailoringCost + totalFabricCost + totalShoeCost + totalBagCost;
 
   double get clothBudget => allocatedClothBudget;
   double get tailoringBudget => allocatedStitchingBudget;
@@ -213,7 +219,10 @@ class UniformCalculationService {
       final displayOrder = classDisplayOrderMap[classLevelId] ?? 1;
 
       if (allowedClasses != null && !allowedClasses.contains(cName)) {
-        continue;
+        final normCName = cName.replaceAll('(acc)', '').replaceAll('acc', '').trim();
+        if (!allowedClasses.contains(normCName)) {
+          continue;
+        }
       }
 
       if (classFilter != null && classFilter.isNotEmpty && classFilter != 'All Classes') {
@@ -232,7 +241,9 @@ class UniformCalculationService {
         } else if (cfLower.contains('higher sec') || cfLower.contains('xi & xii')) {
           match = displayOrder >= 13 && displayOrder <= 16;
         } else {
-          match = cName == cfLower;
+          final normCName = cName.replaceAll('(acc)', '').replaceAll('acc', '').trim();
+          final normFilter = cfLower.replaceAll('(acc)', '').replaceAll('acc', '').trim();
+          match = (cName == cfLower) || (normCName == normFilter);
         }
         if (!match) continue;
       }
@@ -240,6 +251,16 @@ class UniformCalculationService {
       int boysCount = sc['boys_count'] as int;
       int girlsCount = sc['girls_count'] as int;
       final isSeniorClass = displayOrder >= 8; // Class 6 to 12
+
+      // Resolve effective classLevelId for stream-specific (Acc) classes in uniform configurations
+      int effectiveClassLevelId = classLevelId;
+      if (cName.contains('acc')) {
+        final baseKey = cName.contains('11') ? 'class 11' : (cName.contains('12') ? 'class 12' : '');
+        if (baseKey.isNotEmpty) {
+          final baseMatch = classNameMap.entries.where((e) => e.value == baseKey).firstOrNull;
+          if (baseMatch != null) effectiveClassLevelId = baseMatch.key;
+        }
+      }
 
       if (casteFilter != null && casteFilter != 'All Castes') {
         final casteRes = await db.rawQuery('''
@@ -253,8 +274,8 @@ class UniformCalculationService {
           boysCount = (casteRes.first['boys_count'] as num? ?? 0).toInt();
           girlsCount = (casteRes.first['girls_count'] as num? ?? 0).toInt();
         } else {
-          boysCount = (boysCount / 2).floor();
-          girlsCount = (girlsCount / 2).floor();
+          boysCount = 0;
+          girlsCount = 0;
         }
       }
 
@@ -264,7 +285,11 @@ class UniformCalculationService {
       // Boys Calculation (2 Sets)
       if (boysCount > 0) {
         final boyConfigs = configsRes.where(
-          (c) => c['class_level_id'] == classLevelId && c['gender'] == 'Boys',
+          (c) {
+            final g = (c['gender'] as String? ?? '').toLowerCase().trim();
+            final matchesClass = (c['class_level_id'] == classLevelId || c['class_level_id'] == effectiveClassLevelId);
+            return matchesClass && (g == 'boys' || g == 'both' || g == 'all');
+          },
         );
         if (boyConfigs.isNotEmpty) {
           for (var cfg in boyConfigs) {
@@ -272,14 +297,15 @@ class UniformCalculationService {
             final meterPerStudent = (cfg['meter'] as num).toDouble();
 
             final costMatch = costsRes.where(
-              (tc) =>
-                  tc['class_level_id'] == classLevelId &&
-                  tc['gender'] == 'Boys' &&
-                  tc['uniform_item_id'] == itemId,
+              (tc) {
+                final g = (tc['gender'] as String? ?? '').toLowerCase().trim();
+                final matchesClass = (tc['class_level_id'] == classLevelId || tc['class_level_id'] == effectiveClassLevelId);
+                return matchesClass && tc['uniform_item_id'] == itemId && (g == 'boys' || g == 'both' || g == 'all');
+              },
             );
             final ratePerStudent = costMatch.isNotEmpty
                 ? (costMatch.first['cost'] as num).toDouble()
-                : 50.0;
+                : 0.0;
 
             final mReq = boysCount * meterPerStudent * 2;
             final cReq = boysCount * ratePerStudent * 2;
@@ -294,36 +320,17 @@ class UniformCalculationService {
               itemMap[itemId]!.totalCost += cReq;
             }
           }
-        } else {
-          // Standard Fallback: Shirt (1.25m / set) + Bottom (1.5m / set)
-          final sId = shirtItemId;
-          final bId = boysBottomItemId;
-
-          if (sId != null && itemMap.containsKey(sId)) {
-            final mReq = boysCount * 1.25 * 2;
-            final cReq = boysCount * 50.0 * 2;
-            schoolClothMeters += mReq;
-            schoolTailoringCost += cReq;
-            itemMap[sId]!.totalSetsRequired += boysCount * 2;
-            itemMap[sId]!.totalMeters += mReq;
-            itemMap[sId]!.totalCost += cReq;
-          }
-          if (bId != null && itemMap.containsKey(bId)) {
-            final mReq = boysCount * 1.50 * 2;
-            final cReq = boysCount * 45.0 * 2;
-            schoolClothMeters += mReq;
-            schoolTailoringCost += cReq;
-            itemMap[bId]!.totalSetsRequired += boysCount * 2;
-            itemMap[bId]!.totalMeters += mReq;
-            itemMap[bId]!.totalCost += cReq;
-          }
         }
       }
 
       // Girls Calculation (2 Sets)
       if (girlsCount > 0) {
         final girlConfigs = configsRes.where(
-          (c) => c['class_level_id'] == classLevelId && c['gender'] == 'Girls',
+          (c) {
+            final g = (c['gender'] as String? ?? '').toLowerCase().trim();
+            final matchesClass = (c['class_level_id'] == classLevelId || c['class_level_id'] == effectiveClassLevelId);
+            return matchesClass && (g == 'girls' || g == 'both' || g == 'all');
+          },
         );
         if (girlConfigs.isNotEmpty) {
           for (var cfg in girlConfigs) {
@@ -331,14 +338,15 @@ class UniformCalculationService {
             final meterPerStudent = (cfg['meter'] as num).toDouble();
 
             final costMatch = costsRes.where(
-              (tc) =>
-                  tc['class_level_id'] == classLevelId &&
-                  tc['gender'] == 'Girls' &&
-                  tc['uniform_item_id'] == itemId,
+              (tc) {
+                final g = (tc['gender'] as String? ?? '').toLowerCase().trim();
+                final matchesClass = (tc['class_level_id'] == classLevelId || tc['class_level_id'] == effectiveClassLevelId);
+                return matchesClass && tc['uniform_item_id'] == itemId && (g == 'girls' || g == 'both' || g == 'all');
+              },
             );
             final ratePerStudent = costMatch.isNotEmpty
                 ? (costMatch.first['cost'] as num).toDouble()
-                : 60.0;
+                : 0.0;
 
             final mReq = girlsCount * meterPerStudent * 2;
             final cReq = girlsCount * ratePerStudent * 2;
@@ -351,56 +359,6 @@ class UniformCalculationService {
               itemMap[itemId]!.totalSetsRequired += setsReq;
               itemMap[itemId]!.totalMeters += mReq;
               itemMap[itemId]!.totalCost += cReq;
-            }
-          }
-        } else {
-          // Standard Statutory Fallback for Girls
-          // 1. Shirt / Top (1.25m / set)
-          final sId = shirtItemId;
-          if (sId != null && itemMap.containsKey(sId)) {
-            final mReq = girlsCount * 1.25 * 2;
-            final cReq = girlsCount * 50.0 * 2;
-            schoolClothMeters += mReq;
-            schoolTailoringCost += cReq;
-            itemMap[sId]!.totalSetsRequired += girlsCount * 2;
-            itemMap[sId]!.totalMeters += mReq;
-            itemMap[sId]!.totalCost += cReq;
-          }
-
-          if (isSeniorClass) {
-            // Class VI to XII: Girls Pant / Chudidhar (1.40m / set) + Overcoat (0.75m / set)
-            final gpId = girlsPantItemId ?? boysBottomItemId;
-            if (gpId != null && itemMap.containsKey(gpId)) {
-              final mReq = girlsCount * 1.40 * 2;
-              final cReq = girlsCount * 55.0 * 2;
-              schoolClothMeters += mReq;
-              schoolTailoringCost += cReq;
-              itemMap[gpId]!.totalSetsRequired += girlsCount * 2;
-              itemMap[gpId]!.totalMeters += mReq;
-              itemMap[gpId]!.totalCost += cReq;
-            }
-
-            final ocId = overcoatItemId;
-            if (ocId != null && itemMap.containsKey(ocId)) {
-              final mReq = girlsCount * 0.75 * 2;
-              final cReq = girlsCount * 40.0 * 2;
-              schoolClothMeters += mReq;
-              schoolTailoringCost += cReq;
-              itemMap[ocId]!.totalSetsRequired += girlsCount * 2;
-              itemMap[ocId]!.totalMeters += mReq;
-              itemMap[ocId]!.totalCost += cReq;
-            }
-          } else {
-            // Class I to V: Skirt / Bottom (1.20m / set)
-            final gbId = skirtItemId ?? girlsPantItemId ?? boysBottomItemId;
-            if (gbId != null && itemMap.containsKey(gbId)) {
-              final mReq = girlsCount * 1.20 * 2;
-              final cReq = girlsCount * 45.0 * 2;
-              schoolClothMeters += mReq;
-              schoolTailoringCost += cReq;
-              itemMap[gbId]!.totalSetsRequired += girlsCount * 2;
-              itemMap[gbId]!.totalMeters += mReq;
-              itemMap[gbId]!.totalCost += cReq;
             }
           }
         }
@@ -448,7 +406,7 @@ class UniformCalculationService {
         final rate = (item['default_rate'] as num?)?.toDouble() ??
             (item['rate_per_meter'] as num?)?.toDouble() ??
             (item['rate'] as num?)?.toDouble() ??
-            120.0;
+            0.0;
         itemMap[itemId]!.totalCost = itemMap[itemId]!.totalMeters * rate;
       }
     }
@@ -606,48 +564,65 @@ class UniformCalculationService {
     double sBudget = 0.0;
     double shoeBudget = 0.0;
     double bagBudget = 0.0;
-    bool hasClothOverride = false;
-    bool hasStitchOverride = false;
-    bool hasShoeOverride = false;
-    bool hasBagOverride = false;
 
     for (var a in allocRes) {
       if (a['uniform_cloth_override'] != null) {
         cBudget += (a['uniform_cloth_override'] as num).toDouble();
-        hasClothOverride = true;
       }
       if (a['stitching_override'] != null) {
         sBudget += (a['stitching_override'] as num).toDouble();
-        hasStitchOverride = true;
       }
       if (a['shoe_override'] != null) {
         shoeBudget += (a['shoe_override'] as num).toDouble();
-        hasShoeOverride = true;
       }
       if (a['bag_override'] != null) {
         bagBudget += (a['bag_override'] as num).toDouble();
-        hasBagOverride = true;
       }
     }
 
     // Strictly use database-stored allocations (0.0 if not entered/uploaded)
 
-    // Query previous academic year for opening stock balance carryover
+    // Query Central Warehouse stock entries for opening and available stock
     double prevStock = 0.0;
-    final prevAy = await db.rawQuery(
-      'SELECT id FROM academic_years WHERE id < ? ORDER BY id DESC LIMIT 1',
-      [academicYearId],
-    );
-    if (prevAy.isNotEmpty) {
-      final prevId = prevAy.first['id'] as int;
-      final dist = await db.rawQuery(
-        'SELECT SUM(distributed_qty) as total_dist FROM uniform_distributions WHERE academic_year_id = ?',
-        [prevId],
+    try {
+      final stockRows = await db.query(
+        'warehouse_stock_entries',
+        where: 'academic_year_id = ? AND scheme_type = ?',
+        whereArgs: [academicYearId, 'UNIFORM'],
       );
-      final distributed = (dist.first['total_dist'] as num?)?.toDouble() ?? 0.0;
-      if (distributed > 0) {
-        prevStock =
-            (gClothMeters * 0.12); // Carryover from previous academic year
+      for (var row in stockRows) {
+        final itId = row['item_id'] as int;
+        final avail = (row['opening_stock'] as num? ?? 0.0).toDouble() +
+            (row['received_stock'] as num? ?? 0.0).toDouble();
+        if (gItemMap.containsKey(itId)) {
+          gItemMap[itId]!.availableStock = avail;
+        }
+        prevStock += avail;
+      }
+    } catch (_) {}
+
+    // Fallback if no entries found for current year: check previous academic year
+    if (prevStock == 0.0) {
+      final prevAy = await db.rawQuery(
+        'SELECT id FROM academic_years WHERE id < ? ORDER BY id DESC LIMIT 1',
+        [academicYearId],
+      );
+      if (prevAy.isNotEmpty) {
+        final prevId = prevAy.first['id'] as int;
+        final prevStockRows = await db.query(
+          'warehouse_stock_entries',
+          where: 'academic_year_id = ? AND scheme_type = ?',
+          whereArgs: [prevId, 'UNIFORM'],
+        );
+        for (var row in prevStockRows) {
+          final itId = row['item_id'] as int;
+          final avail = (row['opening_stock'] as num? ?? 0.0).toDouble() +
+              (row['received_stock'] as num? ?? 0.0).toDouble();
+          if (gItemMap.containsKey(itId)) {
+            gItemMap[itId]!.availableStock = avail;
+          }
+          prevStock += avail;
+        }
       }
     }
 

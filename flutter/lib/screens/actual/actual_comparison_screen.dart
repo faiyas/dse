@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/app_snackbar.dart';
 import '../../core/app_theme.dart';
 import '../../providers/academic_year_provider.dart';
 import '../../repositories/region_repository.dart';
@@ -7,6 +8,7 @@ import '../../repositories/school_repository.dart';
 import '../../repositories/zone_repository.dart';
 import '../../services/actual_report_service.dart';
 import '../../services/comparison_service.dart';
+import '../../services/excel_service.dart';
 import '../../services/statistics_print_service.dart';
 import '../../utils/dashboard_formatters.dart';
 import '../../widgets/dashboard/dashboard_empty_state.dart';
@@ -75,9 +77,7 @@ class _ActualComparisonScreenState extends State<ActualComparisonScreen> {
     'Class 9',
     'Class 10',
     'Class 11',
-    'Class 11 (Acc)',
     'Class 12',
-    'Class 12 (Acc)',
   ];
 
   List<String> get _regionOptions {
@@ -187,16 +187,19 @@ class _ActualComparisonScreenState extends State<ActualComparisonScreen> {
     setState(() => _isExporting = true);
     final scaffoldMessenger = ScaffoldMessenger.of(context);
     try {
-      final path = await _reportService.exportActualBudgetExcel(
+      final path = await _reportService.exportComparisonExcel(
         academicYearId: _reportData!.academicYearId,
         academicYearName: _reportData!.academicYearName,
+        schoolFilter: _selectedSchool != 'All Schools' ? _selectedSchool : null,
+        classFilter: _selectedClass != 'All Classes' ? _selectedClass : null,
+        regionFilter: _selectedRegion != 'All Regions' ? _selectedRegion : null,
+        zoneFilter: _selectedZone != 'All Zones' ? _selectedZone : null,
       );
-      if (mounted) {
-        scaffoldMessenger.showSnackBar(
-          SnackBar(
-            content: Text('Excel Report exported: $path'),
-            backgroundColor: AppTheme.successGreen,
-          ),
+      if (mounted && path.isNotEmpty) {
+        AppSnackBar.showFileSaved(
+          context,
+          title: 'Estimation vs Actual Excel exported:',
+          filePath: path,
         );
       }
     } catch (e) {

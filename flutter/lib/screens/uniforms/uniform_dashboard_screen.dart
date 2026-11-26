@@ -81,9 +81,7 @@ class _UniformDashboardScreenState extends State<UniformDashboardScreen> {
     'Class 9',
     'Class 10',
     'Class 11',
-    'Class 11 (Acc)',
     'Class 12',
-    'Class 12 (Acc)',
   ];
 
   List<String> get _regionOptions {
@@ -183,14 +181,24 @@ class _UniformDashboardScreenState extends State<UniformDashboardScreen> {
           itemBreakdown: {},
         );
 
+    final double inHandStockMeters = sum.previousYearOldStockMeters;
+    final double netClothMeters = (sum.totalClothMeters - inHandStockMeters) < 0
+        ? 0.0
+        : (sum.totalClothMeters - inHandStockMeters);
+
     final double garmentFabricCost = sum.itemBreakdown.values
         .where((i) => i.isGarment)
         .fold(0.0, (acc, item) => acc + item.totalCost);
-    final estClothCost = garmentFabricCost > 0
+    final double estClothCost = garmentFabricCost > 0
         ? garmentFabricCost
         : (sum.totalClothMeters * 120.0);
 
-    final double clothNeeded = estClothCost;
+    // Calculate net fabric procurement cost after deducting in-hand stock
+    final double avgMeterRate = sum.totalClothMeters > 0 ? (estClothCost / sum.totalClothMeters) : 120.0;
+    final double inHandSavedCost = inHandStockMeters * avgMeterRate;
+    final double estNetClothCost = (estClothCost - inHandSavedCost) < 0 ? 0.0 : (estClothCost - inHandSavedCost);
+
+    final double clothNeeded = estNetClothCost;
     final double clothAllocated = sum.clothBudget;
     final double clothBalance = clothAllocated <= 0 ? 0.0 : (clothAllocated - clothNeeded);
 
@@ -248,9 +256,11 @@ class _UniformDashboardScreenState extends State<UniformDashboardScreen> {
                 tableHeaders: const ['Item Code', 'Category', 'Item Name', 'Demand (Sets)', 'Gross Req', 'Prev Stock', 'Net Fresh Req', 'Est. Cost'],
                 tableRows: sum.itemBreakdown.values.map((item) {
                   final isG = item.isGarment;
-                  final prevItemStock = isG && item.totalMeters > 0 && sum.totalClothMeters > 0
-                      ? (sum.previousYearOldStockMeters * (item.totalMeters / sum.totalClothMeters))
-                      : 0.0;
+                  final prevItemStock = item.availableStock > 0
+                      ? item.availableStock
+                      : (isG && item.totalMeters > 0 && sum.totalClothMeters > 0
+                          ? (sum.previousYearOldStockMeters * (item.totalMeters / sum.totalClothMeters))
+                          : 0.0);
                   final netReq = (item.totalMeters - prevItemStock) < 0 ? 0.0 : (item.totalMeters - prevItemStock);
 
                   return [
@@ -538,19 +548,25 @@ class _UniformDashboardScreenState extends State<UniformDashboardScreen> {
                       accentColor: Colors.blue,
                     ),
                     KpiCard(
-                      title: 'TOTAL REQUIRED CLOTH',
-                      value: DashboardFormatters.formatQuantityWithUnit(sum.totalClothMeters, 'M'),
-                      secondaryValue: 'Est Cost: ${DashboardFormatters.formatCurrency(estClothCost)}',
-                      badgeText: _activeAyName,
-                      badgeColor: Colors.amber.shade900,
-                      subtitle: 'Total fabric length',
+                      title: 'NET FRESH FABRIC NEEDED',
+                      value: DashboardFormatters.formatQuantityWithUnit(netClothMeters, 'M'),
+                      secondaryValue: 'Net Cost: ${DashboardFormatters.formatCurrency(estNetClothCost)}',
+                      badgeText: inHandStockMeters > 0
+                          ? '-${DashboardFormatters.formatQuantityWithUnit(inHandStockMeters, "M")} Stock'
+                          : _activeAyName,
+                      badgeColor: inHandStockMeters > 0 ? Colors.teal.shade800 : Colors.amber.shade900,
+                      subtitle: inHandStockMeters > 0
+                          ? 'Gross: ${DashboardFormatters.formatQuantityWithUnit(sum.totalClothMeters, "M")} | Saved: ${DashboardFormatters.formatCurrency(inHandSavedCost)}'
+                          : 'Gross required fabric length',
                       icon: Icons.checkroom_outlined,
                       accentColor: Colors.amber.shade900,
                     ),
                     KpiCard(
                       title: 'CLOTH FABRIC RECONCILIATION',
                       value: DashboardFormatters.formatCurrency(clothNeeded),
-                      secondaryValue: 'Allocated: ${DashboardFormatters.formatCurrency(clothAllocated)}',
+                      secondaryValue: inHandSavedCost > 0
+                          ? 'Allocated: ${DashboardFormatters.formatCurrency(clothAllocated)} | Saved: ${DashboardFormatters.formatCurrency(inHandSavedCost)}'
+                          : 'Allocated: ${DashboardFormatters.formatCurrency(clothAllocated)}',
                       badgeText: clothAllocated <= 0 || clothBalance.abs() < 1
                           ? 'BALANCED'
                           : (clothBalance > 0 ? '+ SURPLUS' : '- DEFICIT'),
@@ -558,7 +574,7 @@ class _UniformDashboardScreenState extends State<UniformDashboardScreen> {
                           ? AppTheme.accentTeal
                           : (clothBalance > 0 ? AppTheme.successGreen : AppTheme.errorRed),
                       subtitle: clothAllocated <= 0 || clothBalance.abs() < 1
-                          ? 'Net Balance: ₹ 0.00'
+                          ? 'Net Budget Needed: ${DashboardFormatters.formatCurrency(clothNeeded)}'
                           : 'Net Balance: ${clothBalance > 0 ? "+" : "-"}${DashboardFormatters.formatCurrency(clothBalance.abs())}',
                       icon: Icons.checkroom_outlined,
                       accentColor: Colors.blue,
@@ -856,9 +872,11 @@ class _UniformDashboardScreenState extends State<UniformDashboardScreen> {
 
                         final totalSets = list.fold<int>(0, (acc, i) => acc + i.totalSetsRequired);
                         final totalMeters = list.where((i) => i.isGarment).fold<double>(0.0, (acc, i) => acc + i.totalMeters);
-                        final totalPrev = list.where((i) => i.isGarment && sum.totalClothMeters > 0).fold<double>(0.0, (acc, i) => acc + (sum.previousYearOldStockMeters * (i.totalMeters / sum.totalClothMeters)));
+                        final totalPrev = list.where((i) => i.isGarment).fold<double>(
+                            0.0,
+                            (acc, i) => acc + (i.availableStock > 0 ? i.availableStock : (sum.totalClothMeters > 0 ? sum.previousYearOldStockMeters * (i.totalMeters / sum.totalClothMeters) : 0.0)));
                         final totalNet = list.where((i) => i.isGarment).fold<double>(0.0, (acc, i) {
-                          final p = sum.totalClothMeters > 0 ? (sum.previousYearOldStockMeters * (i.totalMeters / sum.totalClothMeters)) : 0.0;
+                          final p = i.availableStock > 0 ? i.availableStock : (sum.totalClothMeters > 0 ? (sum.previousYearOldStockMeters * (i.totalMeters / sum.totalClothMeters)) : 0.0);
                           return acc + ((i.totalMeters - p) < 0 ? 0.0 : (i.totalMeters - p));
                         });
                         final totalCost = list.fold<double>(0.0, (acc, i) => acc + i.totalCost);
@@ -884,9 +902,11 @@ class _UniformDashboardScreenState extends State<UniformDashboardScreen> {
                                 final isS = item.isShoe;
                                 final isB = item.isBag;
 
-                                final prevItemStock = isG && item.totalMeters > 0 && sum.totalClothMeters > 0
-                                    ? (sum.previousYearOldStockMeters * (item.totalMeters / sum.totalClothMeters))
-                                    : 0.0;
+                                final prevItemStock = item.availableStock > 0
+                                    ? item.availableStock
+                                    : (isG && item.totalMeters > 0 && sum.totalClothMeters > 0
+                                        ? (sum.previousYearOldStockMeters * (item.totalMeters / sum.totalClothMeters))
+                                        : 0.0);
                                 final netReq = (item.totalMeters - prevItemStock) < 0 ? 0.0 : (item.totalMeters - prevItemStock);
 
                                 String grossDisplay = isG

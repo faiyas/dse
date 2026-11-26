@@ -42,7 +42,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
   Future<void> _restoreBackup() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['dsebackup', 'sqlite', 'db'],
+      allowedExtensions: ['dsebackup', 'sqlite', 'db', 'zip'],
     );
 
     if (result == null || result.files.single.path == null) return;

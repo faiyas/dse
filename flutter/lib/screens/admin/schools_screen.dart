@@ -217,7 +217,9 @@ class _SchoolsScreenState extends State<SchoolsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   DropdownButtonFormField<int>(
-                    initialValue: selectedZoneId,
+                    value: _zones.any((z) => z.id == selectedZoneId)
+                        ? selectedZoneId
+                        : (_zones.isNotEmpty ? _zones.first.id : null),
                     decoration: const InputDecoration(
                       labelText: 'Sub-District Zone* (Mandatory)',
                     ),
@@ -241,7 +243,9 @@ class _SchoolsScreenState extends State<SchoolsScreen> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
-                    value: selectedManagementType,
+                    value: selectedManagementType.toLowerCase().contains('aided')
+                        ? 'Government-Aided'
+                        : 'Government',
                     decoration: const InputDecoration(
                       labelText: 'School Management Type*',
                     ),
@@ -383,92 +387,96 @@ class _SchoolsScreenState extends State<SchoolsScreen> {
             ),
           ),
           actions: [
-            if (existing != null) ...[
-              TextButton.icon(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  _showDeleteDialog(existing);
-                },
-                icon: const Icon(Icons.delete_outline, color: Colors.red, size: 16),
-                label: const Text('Delete School', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-              ),
-              const Spacer(),
-            ],
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final name = nameController.text.trim();
-                String udise = udiseController.text.trim();
-                if (udise.isEmpty) {
-                  udise =
-                      '33${DateTime.now().millisecondsSinceEpoch.toString().substring(4)}';
-                }
+            Row(
+              children: [
+                if (existing != null)
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _showDeleteDialog(existing);
+                    },
+                    icon: const Icon(Icons.delete_outline, color: Colors.red, size: 16),
+                    label: const Text('Delete School', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                  ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: () async {
+                    final name = nameController.text.trim();
+                    String udise = udiseController.text.trim();
+                    if (udise.isEmpty) {
+                      udise =
+                          '33${DateTime.now().millisecondsSinceEpoch.toString().substring(4)}';
+                    }
 
-                if (name.isNotEmpty && selectedZoneId != null) {
-                  if (existing == null) {
-                    await _schoolRepo.addSchool(
-                      zoneId: selectedZoneId!,
-                      name: name,
-                      udiseCode: udise,
-                      address: pincodeController.text.trim().isEmpty
-                          ? null
-                          : pincodeController.text.trim(),
-                      headmasterName: hmController.text.trim().isEmpty
-                          ? null
-                          : hmController.text.trim(),
-                      phone: phoneController.text.trim().isEmpty
-                          ? null
-                          : phoneController.text.trim(),
-                      status: status,
-                      managementType: selectedManagementType,
-                      uniformEnabled: uEnable,
-                      uniformClasses: _formatClassesToCsv(uSelected),
-                      ncertEnabled: nEnable,
-                      ncertClasses: _formatClassesToCsv(nSelected),
-                      samacheerEnabled: sEnable,
-                      samacheerClasses: _formatClassesToCsv(sSelected),
-                      cursiveNotebookEnabled: cursEnable,
-                      cursiveNotebookClasses: _formatClassesToCsv(cursSelected),
-                      exerciseNotebookEnabled: exeEnable,
-                      exerciseNotebookClasses: _formatClassesToCsv(exeSelected),
-                    );
-                  } else {
-                    await _schoolRepo.updateSchool(
-                      id: existing.id,
-                      zoneId: selectedZoneId!,
-                      name: name,
-                      udiseCode: udise,
-                      address: pincodeController.text.trim().isEmpty
-                          ? null
-                          : pincodeController.text.trim(),
-                      headmasterName: hmController.text.trim().isEmpty
-                          ? null
-                          : hmController.text.trim(),
-                      phone: phoneController.text.trim().isEmpty
-                          ? null
-                          : phoneController.text.trim(),
-                      status: status,
-                      managementType: selectedManagementType,
-                      uniformEnabled: uEnable,
-                      uniformClasses: _formatClassesToCsv(uSelected),
-                      ncertEnabled: nEnable,
-                      ncertClasses: _formatClassesToCsv(nSelected),
-                      samacheerEnabled: sEnable,
-                      samacheerClasses: _formatClassesToCsv(sSelected),
-                      cursiveNotebookEnabled: cursEnable,
-                      cursiveNotebookClasses: _formatClassesToCsv(cursSelected),
-                      exerciseNotebookEnabled: exeEnable,
-                      exerciseNotebookClasses: _formatClassesToCsv(exeSelected),
-                    );
-                  }
-                  if (mounted) Navigator.pop(ctx);
-                  _loadData();
-                }
-              },
-              child: Text(existing == null ? 'Save School' : 'Update School'),
+                    if (name.isNotEmpty && selectedZoneId != null) {
+                      if (existing == null) {
+                        await _schoolRepo.addSchool(
+                          zoneId: selectedZoneId!,
+                          name: name,
+                          udiseCode: udise,
+                          address: pincodeController.text.trim().isEmpty
+                              ? null
+                              : pincodeController.text.trim(),
+                          headmasterName: hmController.text.trim().isEmpty
+                              ? null
+                              : hmController.text.trim(),
+                          phone: phoneController.text.trim().isEmpty
+                              ? null
+                              : phoneController.text.trim(),
+                          status: status,
+                          managementType: selectedManagementType,
+                          uniformEnabled: uEnable,
+                          uniformClasses: _formatClassesToCsv(uSelected),
+                          ncertEnabled: nEnable,
+                          ncertClasses: _formatClassesToCsv(nSelected),
+                          samacheerEnabled: sEnable,
+                          samacheerClasses: _formatClassesToCsv(sSelected),
+                          cursiveNotebookEnabled: cursEnable,
+                          cursiveNotebookClasses: _formatClassesToCsv(cursSelected),
+                          exerciseNotebookEnabled: exeEnable,
+                          exerciseNotebookClasses: _formatClassesToCsv(exeSelected),
+                        );
+                      } else {
+                        await _schoolRepo.updateSchool(
+                          id: existing.id,
+                          zoneId: selectedZoneId!,
+                          name: name,
+                          udiseCode: udise,
+                          address: pincodeController.text.trim().isEmpty
+                              ? null
+                              : pincodeController.text.trim(),
+                          headmasterName: hmController.text.trim().isEmpty
+                              ? null
+                              : hmController.text.trim(),
+                          phone: phoneController.text.trim().isEmpty
+                              ? null
+                              : phoneController.text.trim(),
+                          status: status,
+                          managementType: selectedManagementType,
+                          uniformEnabled: uEnable,
+                          uniformClasses: _formatClassesToCsv(uSelected),
+                          ncertEnabled: nEnable,
+                          ncertClasses: _formatClassesToCsv(nSelected),
+                          samacheerEnabled: sEnable,
+                          samacheerClasses: _formatClassesToCsv(sSelected),
+                          cursiveNotebookEnabled: cursEnable,
+                          cursiveNotebookClasses: _formatClassesToCsv(cursSelected),
+                          exerciseNotebookEnabled: exeEnable,
+                          exerciseNotebookClasses: _formatClassesToCsv(exeSelected),
+                        );
+                      }
+                      if (mounted) Navigator.pop(ctx);
+                      _loadData();
+                    }
+                  },
+                  child: Text(existing == null ? 'Save School' : 'Update School'),
+                ),
+              ],
             ),
           ],
         ),

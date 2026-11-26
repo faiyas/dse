@@ -55,9 +55,7 @@ class _WarehouseStockAnalyticsSectionState extends State<WarehouseStockAnalytics
     'Class 9',
     'Class 10',
     'Class 11',
-    'Class 11 (Acc)',
     'Class 12',
-    'Class 12 (Acc)',
   ];
 
   @override

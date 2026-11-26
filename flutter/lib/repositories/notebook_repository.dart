@@ -45,8 +45,8 @@ class NotebookItemModel {
 
   String get displayClassName =>
       (applicableClasses != null && applicableClasses!.trim().isNotEmpty)
-          ? applicableClasses!
-          : className;
+      ? applicableClasses!
+      : className;
 
   List<String> get classList {
     if (applicableClasses != null && applicableClasses!.trim().isNotEmpty) {
@@ -69,11 +69,37 @@ class NotebookItemModel {
         final Map<String, Map<String, int>> result = {};
         decoded.forEach((key, val) {
           if (val is Map) {
-            final c11 = (val['class_11'] as num? ?? val['11'] as num? ?? 0).toInt();
-            final c11Acc = (val['class_11_acc'] as num? ?? val['11_acc'] as num? ?? val['11acc'] as num? ?? 0).toInt();
-            final c12 = (val['class_12'] as num? ?? val['12'] as num? ?? 0).toInt();
-            final c12Acc = (val['class_12_acc'] as num? ?? val['12_acc'] as num? ?? val['12acc'] as num? ?? 0).toInt();
-            result[key.toString().toLowerCase()] = {
+            final c11 = (val['class_11'] as num? ?? val['11'] as num? ?? 0)
+                .toInt();
+            final c11Acc =
+                (val['class_11_acc'] as num? ??
+                        val['11_acc'] as num? ??
+                        val['11acc'] as num? ??
+                        0)
+                    .toInt();
+            final c12 = (val['class_12'] as num? ?? val['12'] as num? ?? 0)
+                .toInt();
+            final c12Acc =
+                (val['class_12_acc'] as num? ??
+                        val['12_acc'] as num? ??
+                        val['12acc'] as num? ??
+                        0)
+                    .toInt();
+            final rawKey = key.toString().trim();
+            final lowerKey = rawKey.toLowerCase();
+            String standardRegion = rawKey;
+            if (lowerKey.contains('pudu')) {
+              standardRegion = 'Puducherry';
+            } else if (lowerKey.contains('karai')) {
+              standardRegion = 'Karaikal';
+            } else if (lowerKey.contains('mahe')) {
+              standardRegion = 'Mahe';
+            } else if (lowerKey.contains('yanam')) {
+              standardRegion = 'Yanam';
+            } else if (rawKey.isNotEmpty) {
+              standardRegion = rawKey[0].toUpperCase() + rawKey.substring(1);
+            }
+            result[standardRegion] = {
               'class_11': c11,
               'class_11_acc': c11Acc,
               'class_12': c12,
@@ -221,7 +247,15 @@ class NotebookRepository {
   }) async {
     final db = await _dbHelper.database;
     String sql = '''
-      SELECT ni.*, cl.name as class_name
+      SELECT ni.*, cl.name as class_name,
+             COALESCE(
+               (SELECT (wse.opening_stock + wse.received_stock)
+                FROM warehouse_stock_entries wse 
+                WHERE wse.scheme_type = 'NOTEBOOK' AND wse.item_id = ni.id 
+                ORDER BY wse.id DESC LIMIT 1),
+               ni.total_stock, 
+               0
+             ) as total_stock
       FROM notebook_items ni
       JOIN class_levels cl ON ni.class_level_id = cl.id
     ''';
@@ -229,29 +263,41 @@ class NotebookRepository {
     List<dynamic> args = [];
     List<String> whereClauses = [];
 
-    if (typeFilter != null && typeFilter.isNotEmpty && typeFilter != 'All Types') {
+    if (typeFilter != null &&
+        typeFilter.isNotEmpty &&
+        typeFilter != 'All Types') {
       whereClauses.add('LOWER(ni.type) = LOWER(?)');
       args.add(typeFilter);
     }
     if (classLevelId != null) {
       whereClauses.add('ni.class_level_id = ?');
       args.add(classLevelId);
-    } else if (classFilter != null && classFilter.isNotEmpty && classFilter != 'All Classes') {
+    } else if (classFilter != null &&
+        classFilter.isNotEmpty &&
+        classFilter != 'All Classes') {
       final cfLower = classFilter.toLowerCase();
-      if (cfLower.contains('pre-primary') || cfLower.contains('lkg') && cfLower.contains('ukg')) {
-        whereClauses.add("(LOWER(cl.name) LIKE '%lkg%' OR LOWER(cl.name) LIKE '%ukg%')");
+      if (cfLower.contains('pre-primary') ||
+          cfLower.contains('lkg') && cfLower.contains('ukg')) {
+        whereClauses.add(
+          "(LOWER(cl.name) LIKE '%lkg%' OR LOWER(cl.name) LIKE '%ukg%')",
+        );
       } else if (cfLower.contains('primary (i to v)') || cfLower == 'primary') {
         whereClauses.add("(cl.display_order BETWEEN 3 AND 7)");
       } else if (cfLower.contains('middle') || cfLower.contains('vi to viii')) {
         whereClauses.add("(cl.display_order BETWEEN 8 AND 10)");
-      } else if (cfLower.contains('elementary') || cfLower.contains('i to viii')) {
+      } else if (cfLower.contains('elementary') ||
+          cfLower.contains('i to viii')) {
         whereClauses.add("(cl.display_order BETWEEN 3 AND 10)");
-      } else if (cfLower.contains('secondary (ix & x)') || cfLower == 'secondary') {
+      } else if (cfLower.contains('secondary (ix & x)') ||
+          cfLower == 'secondary') {
         whereClauses.add("(cl.display_order BETWEEN 11 AND 12)");
-      } else if (cfLower.contains('higher sec') || cfLower.contains('xi & xii')) {
+      } else if (cfLower.contains('higher sec') ||
+          cfLower.contains('xi & xii')) {
         whereClauses.add("(cl.display_order BETWEEN 13 AND 16)");
       } else {
-        whereClauses.add('(LOWER(cl.name) = ? OR LOWER(COALESCE(ni.applicable_classes, "")) LIKE ?)');
+        whereClauses.add(
+          '(LOWER(cl.name) = ? OR LOWER(COALESCE(ni.applicable_classes, "")) LIKE ?)',
+        );
         args.add(classFilter.toLowerCase());
         args.add('%${classFilter.toLowerCase()}%');
       }
@@ -311,7 +357,8 @@ class NotebookRepository {
       'elective_region_counts': electiveRegionCounts,
     });
 
-    final effectiveClassIds = (classLevelIds != null && classLevelIds.isNotEmpty)
+    final effectiveClassIds =
+        (classLevelIds != null && classLevelIds.isNotEmpty)
         ? classLevelIds
         : [classLevelId];
     for (var cId in effectiveClassIds) {
@@ -465,44 +512,60 @@ class NotebookRepository {
     ''';
 
     List<dynamic> args = [academicYearId];
-    if (typeFilter != null && typeFilter.isNotEmpty && typeFilter != 'All Types') {
+    if (typeFilter != null &&
+        typeFilter.isNotEmpty &&
+        typeFilter != 'All Types') {
       sql += ' AND ni.type = ?';
       args.add(typeFilter);
     }
     if (schoolId != null) {
       sql += ' AND nd.school_id = ?';
       args.add(schoolId);
-    } else if (schoolFilter != null && schoolFilter.isNotEmpty && schoolFilter != 'All Schools') {
+    } else if (schoolFilter != null &&
+        schoolFilter.isNotEmpty &&
+        schoolFilter != 'All Schools') {
       sql += ' AND s.name = ?';
       args.add(schoolFilter);
     }
-    if (regionFilter != null && regionFilter.isNotEmpty && regionFilter != 'All Regions') {
+    if (regionFilter != null &&
+        regionFilter.isNotEmpty &&
+        regionFilter != 'All Regions') {
       sql += ' AND r.name = ?';
       args.add(regionFilter);
     }
-    if (zoneFilter != null && zoneFilter.isNotEmpty && zoneFilter != 'All Zones') {
+    if (zoneFilter != null &&
+        zoneFilter.isNotEmpty &&
+        zoneFilter != 'All Zones') {
       sql += ' AND z.name = ?';
       args.add(zoneFilter);
     }
     if (classLevelId != null) {
       sql += ' AND ni.class_level_id = ?';
       args.add(classLevelId);
-    } else if (classFilter != null && classFilter.isNotEmpty && classFilter != 'All Classes') {
+    } else if (classFilter != null &&
+        classFilter.isNotEmpty &&
+        classFilter != 'All Classes') {
       final cfLower = classFilter.toLowerCase();
-      if (cfLower.contains('pre-primary') || cfLower.contains('lkg') && cfLower.contains('ukg')) {
-        sql += " AND (LOWER(cl.name) LIKE '%lkg%' OR LOWER(cl.name) LIKE '%ukg%')";
+      if (cfLower.contains('pre-primary') ||
+          cfLower.contains('lkg') && cfLower.contains('ukg')) {
+        sql +=
+            " AND (LOWER(cl.name) LIKE '%lkg%' OR LOWER(cl.name) LIKE '%ukg%')";
       } else if (cfLower.contains('primary (i to v)') || cfLower == 'primary') {
         sql += " AND (cl.display_order BETWEEN 3 AND 7)";
       } else if (cfLower.contains('middle') || cfLower.contains('vi to viii')) {
         sql += " AND (cl.display_order BETWEEN 8 AND 10)";
-      } else if (cfLower.contains('elementary') || cfLower.contains('i to viii')) {
+      } else if (cfLower.contains('elementary') ||
+          cfLower.contains('i to viii')) {
         sql += " AND (cl.display_order BETWEEN 3 AND 10)";
-      } else if (cfLower.contains('secondary (ix & x)') || cfLower == 'secondary') {
+      } else if (cfLower.contains('secondary (ix & x)') ||
+          cfLower == 'secondary') {
         sql += " AND (cl.display_order BETWEEN 11 AND 12)";
-      } else if (cfLower.contains('higher sec') || cfLower.contains('xi & xii')) {
+      } else if (cfLower.contains('higher sec') ||
+          cfLower.contains('xi & xii')) {
         sql += " AND (cl.display_order BETWEEN 13 AND 16)";
       } else {
-        sql += ' AND (LOWER(cl.name) = ? OR LOWER(COALESCE(ni.applicable_classes, "")) LIKE ?)';
+        sql +=
+            ' AND (LOWER(cl.name) = ? OR LOWER(COALESCE(ni.applicable_classes, "")) LIKE ?)';
         args.add(classFilter.toLowerCase());
         args.add('%${classFilter.toLowerCase()}%');
       }
@@ -563,19 +626,28 @@ class NotebookRepository {
     );
   }
 
-  Future<Map<int, Map<String, dynamic>>> getNotebookWarehouseStockSummary(int academicYearId, {String? typeFilter}) async {
+  Future<Map<int, Map<String, dynamic>>> getNotebookWarehouseStockSummary(
+    int academicYearId, {
+    String? typeFilter,
+  }) async {
     final db = await _dbHelper.database;
     final items = await getNotebookItems(typeFilter: typeFilter);
-    final dists = await db.rawQuery('''
+    final dists = await db.rawQuery(
+      '''
       SELECT notebook_item_id, SUM(sc_beneficiaries + oebc_beneficiaries) as total_target, SUM(distributed_quantity) as total_dist
       FROM notebook_distributions
       WHERE academic_year_id = ?
       GROUP BY notebook_item_id
-    ''', [academicYearId]);
+    ''',
+      [academicYearId],
+    );
 
     final Map<int, Map<String, dynamic>> result = {};
     for (var nb in items) {
-      final match = dists.firstWhere((d) => d['notebook_item_id'] == nb.id, orElse: () => {});
+      final match = dists.firstWhere(
+        (d) => d['notebook_item_id'] == nb.id,
+        orElse: () => {},
+      );
       final totalTarget = (match['total_target'] as num? ?? 0).toInt();
       final totalDist = (match['total_dist'] as num? ?? 0).toInt();
       final available = nb.totalStock - totalDist;

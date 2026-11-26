@@ -30,7 +30,7 @@ class ProcurementBudgetService {
         'academic_years',
         columns: ['name'],
         where: 'id = ?',
-        whereArgs: [academicYearId],
+        whereArgs: [academicYearId],  
         limit: 1,
       );
       if (res.isNotEmpty && res.first['name'] != null) {
@@ -144,8 +144,8 @@ class ProcurementBudgetService {
     if (!hasTbDists && censusRows.isNotEmpty) {
       try {
         final tbRates = await db.rawQuery('SELECT syllabus, AVG(rate) as avg_rate FROM textbooks GROUP BY syllabus');
-        double ncertAvgRate = 85.0;
-        double samacheerAvgRate = 65.0;
+        double ncertAvgRate = 0.0;
+        double samacheerAvgRate = 0.0;
         for (var r in tbRates) {
           final syl = (r['syllabus']?.toString() ?? '').toLowerCase();
           final avg = (r['avg_rate'] as num?)?.toDouble() ?? 0.0;
@@ -220,8 +220,8 @@ class ProcurementBudgetService {
         if (cid != null) tailoringRateByClass[cid] = rate;
       }
 
-      double shoeUnitRate = 180.0;
-      double bagUnitRate = 450.0;
+      double shoeUnitRate = 0.0;
+      double bagUnitRate = 0.0;
       try {
         final shoeItem = await db.query(
           'uniform_items',
@@ -230,7 +230,10 @@ class ProcurementBudgetService {
           limit: 1,
         );
         if (shoeItem.isNotEmpty) {
-          shoeUnitRate = (shoeItem.first['default_rate'] as num? ?? 180.0).toDouble();
+          shoeUnitRate = (shoeItem.first['rate_per_meter'] as num?)?.toDouble() ??
+              (shoeItem.first['rate'] as num?)?.toDouble() ??
+              (shoeItem.first['default_rate'] as num?)?.toDouble() ??
+              0.0;
         }
       } catch (_) {}
 
@@ -242,7 +245,10 @@ class ProcurementBudgetService {
           limit: 1,
         );
         if (bagItem.isNotEmpty) {
-          bagUnitRate = (bagItem.first['default_rate'] as num? ?? 450.0).toDouble();
+          bagUnitRate = (bagItem.first['rate_per_meter'] as num?)?.toDouble() ??
+              (bagItem.first['rate'] as num?)?.toDouble() ??
+              (bagItem.first['default_rate'] as num?)?.toDouble() ??
+              0.0;
         }
       } catch (_) {}
 
@@ -255,7 +261,7 @@ class ProcurementBudgetService {
         final girls = (row['girls_count'] as num? ?? 0).toInt();
         final totalCount = boys + girls;
 
-        final tRate = tailoringRateByClass[cid] ?? (tailoringRateByClass.isNotEmpty ? tailoringRateByClass.values.first : 50.0);
+        final tRate = tailoringRateByClass[cid] ?? (tailoringRateByClass.isNotEmpty ? tailoringRateByClass.values.first : 0.0);
         final stitchCost = totalCount * 2 * tRate;
         stitchingCosts[caste]![reg] = (stitchingCosts[caste]![reg] ?? 0.0) + stitchCost;
 
@@ -301,7 +307,7 @@ class ProcurementBudgetService {
     if (!hasNbDists && censusRows.isNotEmpty) {
       try {
         final nbItems = await db.query('notebook_items');
-        double avgNbRate = 25.0;
+        double avgNbRate = 0.0;
         if (nbItems.isNotEmpty) {
           double totalR = 0.0;
           int count = 0;
@@ -617,16 +623,20 @@ class ProcurementBudgetService {
       final lbl = it['label']!;
       final isFund = k == 'fund_provided';
 
+      CellValue cellOrBlank(double val) {
+        return val > 0.0 ? DoubleCellValue(val) : TextCellValue('');
+      }
+
       sheet.appendRow([
         TextCellValue(lbl),
-        DoubleCellValue(getExistingVal(k, 'OEBC', 'PDY')),
-        DoubleCellValue(getExistingVal(k, 'OEBC', 'KKL')),
-        DoubleCellValue(getExistingVal(k, 'OEBC', 'MAHE')),
-        DoubleCellValue(getExistingVal(k, 'OEBC', 'YANAM')),
-        DoubleCellValue(getExistingVal(k, 'SC', 'PDY')),
-        DoubleCellValue(getExistingVal(k, 'SC', 'KKL')),
-        DoubleCellValue(getExistingVal(k, 'SC', 'MAHE')),
-        DoubleCellValue(getExistingVal(k, 'SC', 'YANAM')),
+        cellOrBlank(getExistingVal(k, 'OEBC', 'PDY')),
+        cellOrBlank(getExistingVal(k, 'OEBC', 'KKL')),
+        cellOrBlank(getExistingVal(k, 'OEBC', 'MAHE')),
+        cellOrBlank(getExistingVal(k, 'OEBC', 'YANAM')),
+        cellOrBlank(getExistingVal(k, 'SC', 'PDY')),
+        cellOrBlank(getExistingVal(k, 'SC', 'KKL')),
+        cellOrBlank(getExistingVal(k, 'SC', 'MAHE')),
+        cellOrBlank(getExistingVal(k, 'SC', 'YANAM')),
       ]);
 
       sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIdx)).cellStyle =
@@ -693,356 +703,381 @@ class ProcurementBudgetService {
     List<int> bytes,
     int academicYearId,
   ) async {
-    final excel = Excel.decodeBytes(bytes);
-
-    // Helper to safely extract string from any CellValue
-    String cellToString(Data? cell) {
-      if (cell == null || cell.value == null) return '';
-      final v = cell.value;
-      if (v is TextCellValue) {
-        return v.value.text ?? '';
-      }
-      return v.toString();
-    }
-
-    // Helper to resolve cell numbers, including formulas and cross-sheet references
-    double resolveCellValue(Data? cell, Sheet currentSheet, [int depth = 0]) {
-      if (cell == null || cell.value == null || depth > 3) return 0.0;
-      final v = cell.value;
-      if (v is DoubleCellValue) return v.value;
-      if (v is IntCellValue) return v.value.toDouble();
-
-      if (v is FormulaCellValue) {
-        final f = v.formula.trim();
-        final mathVal = evalSimpleMath(f);
-        if (mathVal != 0.0) return mathVal;
-
-        String cleanF = f;
-        if (cleanF.startsWith('=')) cleanF = cleanF.substring(1).trim();
-
-        final exclamationIdx = cleanF.indexOf('!');
-        if (exclamationIdx != -1) {
-          var targetSheetName = cleanF.substring(0, exclamationIdx).trim();
-          if ((targetSheetName.startsWith("'") && targetSheetName.endsWith("'")) ||
-              (targetSheetName.startsWith('"') && targetSheetName.endsWith('"'))) {
-            targetSheetName = targetSheetName.substring(1, targetSheetName.length - 1).trim();
-          }
-          final cellRef = cleanF.substring(exclamationIdx + 1).trim();
-          final cellMatch = RegExp(r'^([A-Za-z]+)(\d+)').firstMatch(cellRef);
-          if (cellMatch != null) {
-            final colLetters = cellMatch.group(1)!.toUpperCase();
-            final rowNum = int.tryParse(cellMatch.group(2)!) ?? 0;
-
-            Sheet? targetSheet;
-            for (var k in excel.sheets.keys) {
-              if (k.toUpperCase().trim() == targetSheetName.toUpperCase().trim()) {
-                targetSheet = excel.sheets[k];
-                break;
-              }
-            }
-
-            if (targetSheet != null && rowNum > 0) {
-              int targetCol = 0;
-              for (int i = 0; i < colLetters.length; i++) {
-                targetCol = targetCol * 26 + (colLetters.codeUnitAt(i) - 64);
-              }
-              targetCol -= 1;
-              final targetRow = rowNum - 1;
-              if (targetRow < targetSheet.rows.length && targetCol < targetSheet.rows[targetRow].length) {
-                return resolveCellValue(targetSheet.rows[targetRow][targetCol], targetSheet, depth + 1);
-              }
-            }
-          }
-        } else {
-          final sameMatch = RegExp(r'^([A-Za-z]+)(\d+)').firstMatch(cleanF);
-          if (sameMatch != null) {
-            final colLetters = sameMatch.group(1)!.toUpperCase();
-            final rowNum = int.tryParse(sameMatch.group(2)!) ?? 0;
-            if (rowNum > 0) {
-              int targetCol = 0;
-              for (int i = 0; i < colLetters.length; i++) {
-                targetCol = targetCol * 26 + (colLetters.codeUnitAt(i) - 64);
-              }
-              targetCol -= 1;
-              final targetRow = rowNum - 1;
-              if (targetRow < currentSheet.rows.length && targetCol < currentSheet.rows[targetRow].length) {
-                return resolveCellValue(currentSheet.rows[targetRow][targetCol], currentSheet, depth + 1);
-              }
-            }
-          }
-        }
-      }
-
-      String s = cellToString(cell);
-      return evalSimpleMath(s);
-    }
-
-    // Dynamically extract pre-calculated XML <v> values from XLSX archive for any formula cell
-    final Map<String, double> cachedXmlValues = {};
     try {
-      final archive = ZipDecoder().decodeBytes(bytes);
-      final sheetFiles = archive.files.where((f) => f.name.startsWith('xl/worksheets/sheet') && f.name.endsWith('.xml')).toList();
+      final excel = Excel.decodeBytes(bytes);
 
-      for (var f in sheetFiles) {
-        final xmlStr = utf8.decode(f.content as List<int>, allowMalformed: true);
-        final Map<String, double> currentSheetMap = {};
-        for (var m in RegExp(r'<c\b[^>]*\br="([A-Za-z]+[0-9]+)"[^>]*>(?:(?!<\/c>).)*?<v>([^<]+)<\/v>', dotAll: true).allMatches(xmlStr)) {
-          final coord = m.group(1)!.toUpperCase();
-          final val = double.tryParse(m.group(2)!.trim());
-          if (val != null) {
-            currentSheetMap[coord] = val;
+      // Helper to safely extract string from any CellValue
+      String cellToString(Data? cell) {
+        if (cell == null || cell.value == null) return '';
+        final v = cell.value;
+        if (v is TextCellValue) {
+          return v.value.text ?? '';
+        }
+        return v.toString().trim();
+      }
+
+      // Helper to resolve cell numbers, including formulas and cross-sheet references
+      double resolveCellValue(Data? cell, Sheet currentSheet, [int depth = 0]) {
+        if (cell == null || cell.value == null || depth > 3) return 0.0;
+        final v = cell.value;
+        if (v is DoubleCellValue) return v.value;
+        if (v is IntCellValue) return v.value.toDouble();
+
+        if (v is FormulaCellValue) {
+          final f = v.formula.trim();
+          final mathVal = evalSimpleMath(f);
+          if (mathVal != 0.0) return mathVal;
+
+          String cleanF = f;
+          if (cleanF.startsWith('=')) cleanF = cleanF.substring(1).trim();
+
+          final exclamationIdx = cleanF.indexOf('!');
+          if (exclamationIdx != -1) {
+            var targetSheetName = cleanF.substring(0, exclamationIdx).trim();
+            if ((targetSheetName.startsWith("'") && targetSheetName.endsWith("'")) ||
+                (targetSheetName.startsWith('"') && targetSheetName.endsWith('"'))) {
+              targetSheetName = targetSheetName.substring(1, targetSheetName.length - 1).trim();
+            }
+            final cellRef = cleanF.substring(exclamationIdx + 1).trim();
+            final cellMatch = RegExp(r'^([A-Za-z]+)(\d+)').firstMatch(cellRef);
+            if (cellMatch != null) {
+              final colLetters = (cellMatch.group(1) ?? '').toUpperCase();
+              final rowNum = int.tryParse(cellMatch.group(2) ?? '') ?? 0;
+
+              Sheet? targetSheet;
+              for (var k in excel.sheets.keys) {
+                if (k.toUpperCase().trim() == targetSheetName.toUpperCase().trim()) {
+                  targetSheet = excel.sheets[k];
+                  break;
+                }
+              }
+
+              if (targetSheet != null && rowNum > 0) {
+                int targetCol = 0;
+                for (int i = 0; i < colLetters.length; i++) {
+                  targetCol = targetCol * 26 + (colLetters.codeUnitAt(i) - 64);
+                }
+                targetCol -= 1;
+                final targetRow = rowNum - 1;
+                if (targetRow < targetSheet.rows.length && targetCol < targetSheet.rows[targetRow].length) {
+                  return resolveCellValue(targetSheet.rows[targetRow][targetCol], targetSheet, depth + 1);
+                }
+              }
+            }
+          } else {
+            final sameMatch = RegExp(r'^([A-Za-z]+)(\d+)').firstMatch(cleanF);
+            if (sameMatch != null) {
+              final colLetters = (sameMatch.group(1) ?? '').toUpperCase();
+              final rowNum = int.tryParse(sameMatch.group(2) ?? '') ?? 0;
+              if (rowNum > 0) {
+                int targetCol = 0;
+                for (int i = 0; i < colLetters.length; i++) {
+                  targetCol = targetCol * 26 + (colLetters.codeUnitAt(i) - 64);
+                }
+                targetCol -= 1;
+                final targetRow = rowNum - 1;
+                if (targetRow < currentSheet.rows.length && targetCol < currentSheet.rows[targetRow].length) {
+                  return resolveCellValue(currentSheet.rows[targetRow][targetCol], currentSheet, depth + 1);
+                }
+              }
+            }
           }
         }
-        if ((currentSheetMap.containsKey('B4') || currentSheetMap.containsKey('C4')) &&
-            (currentSheetMap.containsKey('B5') || currentSheetMap.containsKey('C5'))) {
-          cachedXmlValues.addAll(currentSheetMap);
-          break;
-        }
-      }
-    } catch (_) {}
 
-    // 1. Locate the budget sheet across all tabs
-    Sheet? sheet;
-    for (var entry in excel.sheets.entries) {
-      final name = entry.key.toUpperCase().trim();
-      if (name.contains('BUDGET') || name.contains('BOOKED') || name.contains('ALLOCATION')) {
-        sheet = entry.value;
-        break;
+        String s = cellToString(cell);
+        return evalSimpleMath(s);
       }
-    }
-    // Fallback: scan sheet rows for 'FUND PROVIDED' or 'OEBC'/'SC'
-    if (sheet == null) {
-      for (var s in excel.sheets.values) {
-        for (var row in s.rows.take(15)) {
-          final rowStr = row.map((c) => cellToString(c).toUpperCase()).join(' ');
-          if (rowStr.contains('FUND PROVIDED') || (rowStr.contains('OEBC') && rowStr.contains('SC'))) {
-            sheet = s;
+
+      // Dynamically extract pre-calculated XML <v> values from XLSX archive for any formula cell
+      final Map<String, double> cachedXmlValues = {};
+      try {
+        final archive = ZipDecoder().decodeBytes(bytes);
+        final sheetFiles = archive.files.where((f) => f.name.startsWith('xl/worksheets/sheet') && f.name.endsWith('.xml')).toList();
+
+        for (var f in sheetFiles) {
+          final xmlStr = utf8.decode(f.content as List<int>, allowMalformed: true);
+          final Map<String, double> currentSheetMap = {};
+          for (var m in RegExp(r'<c\b[^>]*\br="([A-Za-z]+[0-9]+)"[^>]*>(?:(?!<\/c>).)*?<v>([^<]+)<\/v>', dotAll: true).allMatches(xmlStr)) {
+            final coord = (m.group(1) ?? '').toUpperCase();
+            final valStr = m.group(2)?.trim();
+            final val = valStr != null ? double.tryParse(valStr) : null;
+            if (coord.isNotEmpty && val != null) {
+              currentSheetMap[coord] = val;
+            }
+          }
+          if ((currentSheetMap.containsKey('B4') || currentSheetMap.containsKey('C4')) &&
+              (currentSheetMap.containsKey('B5') || currentSheetMap.containsKey('C5'))) {
+            cachedXmlValues.addAll(currentSheetMap);
             break;
           }
         }
-        if (sheet != null) break;
-      }
-    }
-    sheet ??= excel.sheets.values.firstOrNull;
-    if (sheet == null) {
-      return {'success': false, 'error': 'No sheet found in uploaded Excel file'};
-    }
-    final Sheet budgetSheet = sheet;
+      } catch (_) {}
 
-    final existing = await _procurementRepo.getAllocationsForAcademicYear(academicYearId);
-    final Map<String, Map<String, ProcurementBudgetAllocation>> map = {'OEBC': {}, 'SC': {}};
-    for (var a in existing) {
-      final reg = normalizeRegion(a.region);
-      final comm = a.community.toUpperCase() == 'SC' ? 'SC' : 'OEBC';
-      map[comm]![reg] = a;
-    }
-
-    for (var comm in ['OEBC', 'SC']) {
-      for (var r in regions) {
-        map[comm]![r] ??= ProcurementBudgetAllocation(
-          academicYearId: academicYearId,
-          community: comm,
-          region: r,
-          fundProvided: 0.0,
-          cursiveNotebookOverride: null,
-          updatedAt: DateTime.now().toIso8601String(),
-        );
-      }
-    }
-
-    // 2. Detect column indices dynamically
-    int oPdyCol = 2, oKklCol = 3, oMaheCol = 4, oYanamCol = 5;
-    int sPdyCol = 7, sKklCol = 8, sMaheCol = 9, sYanamCol = 10;
-    int itemCol = 1;
-
-    for (int r = 0; r < math.min(10, sheet.rows.length); r++) {
-      final row = sheet.rows[r];
-      final cellsUpper = row.map((c) => cellToString(c).toUpperCase().trim()).toList();
-
-      final pdyIndices = <int>[];
-      final kklIndices = <int>[];
-      final maheIndices = <int>[];
-      final yanamIndices = <int>[];
-
-      for (int c = 0; c < cellsUpper.length; c++) {
-        final val = cellsUpper[c];
-        if (val == 'PDY' || val == 'PUDUCHERRY' || val.startsWith('PUDU')) pdyIndices.add(c);
-        if (val == 'KKL' || val == 'KARAIKAL' || val.startsWith('KARAI')) kklIndices.add(c);
-        if (val == 'MAHE' || val.startsWith('MAH') || val == 'M') maheIndices.add(c);
-        if (val == 'YANAM' || val.startsWith('YAN')) yanamIndices.add(c);
-        if (val.contains('ITEM') || val.contains('SCHEME') || val.contains('PARTICULAR')) itemCol = c;
-      }
-
-      if (pdyIndices.isNotEmpty) {
-        oPdyCol = pdyIndices[0];
-        oKklCol = kklIndices.isNotEmpty ? kklIndices[0] : oPdyCol + 1;
-        oMaheCol = maheIndices.isNotEmpty ? maheIndices[0] : oPdyCol + 2;
-        oYanamCol = yanamIndices.isNotEmpty ? yanamIndices[0] : oPdyCol + 3;
-
-        if (pdyIndices.length >= 2) {
-          sPdyCol = pdyIndices[1];
-          sKklCol = kklIndices.length >= 2 ? kklIndices[1] : sPdyCol + 1;
-          sMaheCol = maheIndices.length >= 2 ? maheIndices[1] : sPdyCol + 2;
-          sYanamCol = yanamIndices.length >= 2 ? yanamIndices[1] : sPdyCol + 3;
-        } else {
-          // Detect whether column oPdyCol + 4 is a Total column or the start of SC
-          final col4Val = (oPdyCol + 4 < cellsUpper.length) ? cellsUpper[oPdyCol + 4] : '';
-          final hasOebcTotal = col4Val.contains('TOTAL') || col4Val.contains('TOT');
-          sPdyCol = hasOebcTotal ? oPdyCol + 5 : oPdyCol + 4;
-          sKklCol = sPdyCol + 1;
-          sMaheCol = sPdyCol + 2;
-          sYanamCol = sPdyCol + 3;
+      // 1. Locate the budget sheet across all tabs
+      Sheet? sheet;
+      for (var entry in excel.sheets.entries) {
+        final name = entry.key.toUpperCase().trim();
+        if (name.contains('BUDGET') || name.contains('BOOKED') || name.contains('ALLOCATION') || name.contains('INPUT')) {
+          sheet = entry.value;
+          break;
         }
-        break;
       }
-    }
-
-    int processedRows = 0;
-
-    for (int r = 0; r < sheet.rows.length; r++) {
-      final row = sheet.rows[r];
-      if (row.isEmpty) continue;
-
-      // Extract row text across first few columns
-      String rawRowText = '';
-      for (int c = 0; c < math.min(row.length, itemCol + 4); c++) {
-        rawRowText += ' ${cellToString(row[c])}';
+      // Fallback: scan sheet rows for 'FUND PROVIDED' or 'OEBC'/'SC'
+      if (sheet == null) {
+        for (var s in excel.sheets.values) {
+          for (var row in s.rows.take(15)) {
+            final rowStr = row.map((c) => cellToString(c).toUpperCase()).join(' ');
+            if (rowStr.contains('FUND PROVIDED') || rowStr.contains('BUDGET') || (rowStr.contains('OEBC') && rowStr.contains('SC'))) {
+              sheet = s;
+              break;
+            }
+          }
+          if (sheet != null) break;
+        }
       }
-      final cleanText = rawRowText.toLowerCase().replaceAll('_', ' ').replaceAll(RegExp(r'[\s\u00A0\r\n\t]+'), ' ').trim();
-      if (cleanText.isEmpty) continue;
-
-      // Skip balance rows and summary rows: these are calculated dynamically
-      if (cleanText.startsWith('balance') || cleanText == 'balance' ||
-          cleanText.contains('expenditure incurred') || cleanText.contains('expenditure so far') ||
-          cleanText.contains('net balance') || cleanText.contains('grand total') ||
-          cleanText.startsWith('total') || cleanText == 'total') {
-        continue;
+      sheet ??= excel.sheets.values.firstOrNull;
+      if (sheet == null) {
+        return {'success': false, 'error': 'No sheet found in uploaded Excel file'};
       }
+      final Sheet budgetSheet = sheet;
 
-      String? schemeKey;
-      if (cleanText.contains('fund provided') ||
-          cleanText.contains('fund allocation') ||
-          cleanText.contains('fund ceiling') ||
-          cleanText.contains('sanctioned budget') ||
-          (cleanText.contains('fund') && (cleanText.contains('provided') || cleanText.contains('in')))) {
-        schemeKey = 'fund_provided';
-      } else if (cleanText.contains('ncert')) {
-        schemeKey = 'ncert_textbooks';
-      } else if (cleanText.contains('samacheer kalvi') || (cleanText.contains('samacheer') && !cleanText.contains('expost'))) {
-        schemeKey = 'samacheer_kalvi';
-      } else if (cleanText.contains('shoe')) {
-        schemeKey = 'shoes';
-      } else if (cleanText.contains('bag')) {
-        schemeKey = 'bags';
-      } else if (cleanText.contains('uniform')) {
-        schemeKey = 'uniforms';
-      } else if (cleanText.contains('stitching')) {
-        schemeKey = 'stitching_charges';
-      } else if (cleanText.contains('exercise notebook') || (cleanText.contains('notebook') && !cleanText.contains('cursive'))) {
-        schemeKey = 'exercise_notebook';
-      } else if (cleanText.contains('cursive')) {
-        schemeKey = 'cursive_notebook';
+      // 2. Initialize default structures safely
+      final existing = await _procurementRepo.getAllocationsForAcademicYear(academicYearId);
+      final Map<String, Map<String, ProcurementBudgetAllocation>> map = {
+        'OEBC': {},
+        'SC': {},
+      };
+
+      for (var comm in ['OEBC', 'SC']) {
+        for (var r in regions) {
+          map[comm]![r] = ProcurementBudgetAllocation(
+            academicYearId: academicYearId,
+            community: comm,
+            region: r,
+            fundProvided: 0.0,
+            cursiveNotebookOverride: null,
+            updatedAt: DateTime.now().toIso8601String(),
+          );
+        }
       }
 
-      if (schemeKey == null) continue;
+      for (var a in existing) {
+        final reg = normalizeRegion(a.region);
+        final comm = a.community.toUpperCase() == 'SC' ? 'SC' : 'OEBC';
+        map[comm]?[reg] = a;
+      }
 
-      double parseVal(int rIdx, int cIdx) {
-        if (rIdx >= budgetSheet.rows.length) return 0.0;
-        final row = budgetSheet.rows[rIdx];
-        if (cIdx >= row.length || row[cIdx] == null) return 0.0;
+      // 3. Detect column indices dynamically for OEBC and SC regions
+      int oPdyCol = 1, oKklCol = 2, oMaheCol = 3, oYanamCol = 4;
+      int sPdyCol = 5, sKklCol = 6, sMaheCol = 7, sYanamCol = 8;
+      int itemCol = 0;
 
-        final coord = getCellCoord(rIdx, cIdx);
+      for (int r = 0; r < math.min(10, sheet.rows.length); r++) {
+        final row = sheet.rows[r];
+        final cellsUpper = row.map((c) => cellToString(c).toUpperCase().trim()).toList();
 
-        // 1. Check pre-calculated cached value from the worksheet XML
-        if (cachedXmlValues.containsKey(coord)) {
-          final xmlNum = cachedXmlValues[coord]!;
-          if (xmlNum != 0.0) return xmlNum;
+        final pdyIndices = <int>[];
+        final kklIndices = <int>[];
+        final maheIndices = <int>[];
+        final yanamIndices = <int>[];
+
+        for (int c = 0; c < cellsUpper.length; c++) {
+          final val = cellsUpper[c];
+          if (val == 'PDY' || val == 'PUDUCHERRY' || val.startsWith('PUDU')) pdyIndices.add(c);
+          if (val == 'KKL' || val == 'KARAIKAL' || val.startsWith('KARAI')) kklIndices.add(c);
+          if (val == 'MAHE' || val == 'M' || val.startsWith('MAH')) pdyIndices.contains(c) ? null : maheIndices.add(c);
+          if (val == 'YANAM' || val.startsWith('YAN')) yanamIndices.add(c);
+          if (val.contains('ITEM') || val.contains('SCHEME') || val.contains('PARTICULAR')) itemCol = c;
         }
 
-        // 2. Resolve via cell.value
-        final cell = row[cIdx];
-        if (cell != null && cell.value != null) {
-          final v = cell.value;
-          if (v is DoubleCellValue) return v.value;
-          if (v is IntCellValue) return v.value.toDouble();
+        if (pdyIndices.isNotEmpty) {
+          oPdyCol = pdyIndices[0];
+          oKklCol = kklIndices.isNotEmpty ? kklIndices[0] : oPdyCol + 1;
+          oMaheCol = maheIndices.isNotEmpty ? maheIndices[0] : oPdyCol + 2;
+          oYanamCol = yanamIndices.isNotEmpty ? yanamIndices[0] : oPdyCol + 3;
 
-          if (v is FormulaCellValue) {
-            final mathVal = evalSimpleMath(v.formula);
-            if (mathVal != 0.0) return mathVal;
+          if (pdyIndices.length >= 2) {
+            sPdyCol = pdyIndices[1];
+            sKklCol = kklIndices.length >= 2 ? kklIndices[1] : sPdyCol + 1;
+            sMaheCol = maheIndices.length >= 2 ? maheIndices[1] : sPdyCol + 2;
+            sYanamCol = yanamIndices.length >= 2 ? yanamIndices[1] : sPdyCol + 3;
+          } else {
+            final col4Val = (oPdyCol + 4 < cellsUpper.length) ? cellsUpper[oPdyCol + 4] : '';
+            final hasOebcTotal = col4Val.contains('TOTAL') || col4Val.contains('TOT');
+            sPdyCol = hasOebcTotal ? oPdyCol + 5 : oPdyCol + 4;
+            sKklCol = sPdyCol + 1;
+            sMaheCol = sPdyCol + 2;
+            sYanamCol = sPdyCol + 3;
+          }
+          break;
+        }
+      }
 
-            final refVal = resolveCellValue(cell, budgetSheet);
-            if (refVal != 0.0) return refVal;
+      int processedRows = 0;
+
+      for (int r = 0; r < sheet.rows.length; r++) {
+        final row = sheet.rows[r];
+        if (row.isEmpty) continue;
+
+        // Extract row text across first few columns
+        String rawRowText = '';
+        for (int c = 0; c < math.min(row.length, itemCol + 4); c++) {
+          rawRowText += ' ${cellToString(row[c])}';
+        }
+        final cleanText = rawRowText.toLowerCase().replaceAll('_', ' ').replaceAll(RegExp(r'[\s\u00A0\r\n\t]+'), ' ').trim();
+        if (cleanText.isEmpty) continue;
+
+        // Skip balance, total, and expenditure summary rows: the application computes all of these dynamically!
+        if (cleanText.startsWith('balance') || cleanText == 'balance' ||
+            cleanText.contains('expenditure') || cleanText.contains('expenditure incurred') ||
+            cleanText.contains('expenditure so far') || cleanText.contains('so far') ||
+            cleanText.contains('net balance') || cleanText.contains('grand total') ||
+            cleanText.startsWith('total') || cleanText == 'total') {
+          continue;
+        }
+
+        String? schemeKey;
+        if (cleanText.contains('fund provided') ||
+            cleanText.contains('fund allocation') ||
+            cleanText.contains('fund ceiling') ||
+            cleanText.contains('sanctioned budget') ||
+            cleanText == 'budget' ||
+            cleanText.startsWith('budget') ||
+            (cleanText.contains('fund') && (cleanText.contains('provided') || cleanText.contains('in')))) {
+          schemeKey = 'fund_provided';
+        } else if (cleanText.contains('ncert')) {
+          schemeKey = 'ncert_textbooks';
+        } else if (cleanText.contains('samacheer')) {
+          schemeKey = 'samacheer_kalvi';
+        } else if (cleanText.contains('shoe')) {
+          schemeKey = 'shoes';
+        } else if (cleanText.contains('bag')) {
+          schemeKey = 'bags';
+        } else if (cleanText.contains('uniform')) {
+          schemeKey = 'uniforms';
+        } else if (cleanText.contains('stitching')) {
+          schemeKey = 'stitching_charges';
+        } else if (cleanText.contains('exercise')) {
+          schemeKey = 'exercise_notebook';
+        } else if (cleanText.contains('cursive')) {
+          schemeKey = 'cursive_notebook';
+        } else if (cleanText.contains('notebook')) {
+          schemeKey = 'exercise_notebook';
+        }
+
+        if (schemeKey == null) continue;
+
+        double parseVal(int rIdx, int cIdx) {
+          if (rIdx >= budgetSheet.rows.length) return 0.0;
+          final row = budgetSheet.rows[rIdx];
+          if (cIdx >= row.length || row[cIdx] == null) return 0.0;
+
+          final coord = getCellCoord(rIdx, cIdx);
+
+          // 1. Check pre-calculated cached value from the worksheet XML
+          if (cachedXmlValues.containsKey(coord)) {
+            final xmlNum = cachedXmlValues[coord] ?? 0.0;
+            if (xmlNum != 0.0) return xmlNum;
           }
 
-          final s = cellToString(cell);
-          final mathVal = evalSimpleMath(s);
-          if (mathVal != 0.0) return mathVal;
+          // 2. Resolve via cell.value
+          final cell = row[cIdx];
+          if (cell != null && cell.value != null) {
+            final v = cell.value;
+            if (v is DoubleCellValue) return v.value;
+            if (v is IntCellValue) return v.value.toDouble();
+
+            if (v is FormulaCellValue) {
+              final mathVal = evalSimpleMath(v.formula);
+              if (mathVal != 0.0) return mathVal;
+
+              final refVal = resolveCellValue(cell, budgetSheet);
+              if (refVal != 0.0) return refVal;
+            }
+
+            final s = cellToString(cell);
+            final mathVal = evalSimpleMath(s);
+            if (mathVal != 0.0) return mathVal;
+          }
+
+          if (cachedXmlValues.containsKey(coord)) {
+            return cachedXmlValues[coord] ?? 0.0;
+          }
+
+          return 0.0;
         }
 
-        if (cachedXmlValues.containsKey(coord)) {
-          return cachedXmlValues[coord]!;
+        final oPdy = parseVal(r, oPdyCol);
+        final oKkl = parseVal(r, oKklCol);
+        final oMahe = parseVal(r, oMaheCol);
+        final oYanam = parseVal(r, oYanamCol);
+
+        final sPdy = parseVal(r, sPdyCol);
+        final sKkl = parseVal(r, sKklCol);
+        final sMahe = parseVal(r, sMaheCol);
+        final sYanam = parseVal(r, sYanamCol);
+
+        void updateAlloc(String comm, String reg, double val) {
+          final cur = map[comm]?[reg] ?? ProcurementBudgetAllocation(
+            academicYearId: academicYearId,
+            community: comm,
+            region: reg,
+            fundProvided: 0.0,
+            updatedAt: DateTime.now().toIso8601String(),
+          );
+          map[comm] ??= {};
+          map[comm]![reg] = ProcurementBudgetAllocation(
+            id: cur.id,
+            academicYearId: academicYearId,
+            community: comm,
+            region: reg,
+            fundProvided: schemeKey == 'fund_provided' ? val : cur.fundProvided,
+            cursiveNotebookOverride: schemeKey == 'cursive_notebook' ? val : cur.cursiveNotebookOverride,
+            ncertBooksOverride: schemeKey == 'ncert_textbooks' ? val : cur.ncertBooksOverride,
+            samacheerBooksOverride: schemeKey == 'samacheer_kalvi' ? val : cur.samacheerBooksOverride,
+            shoeOverride: schemeKey == 'shoes' ? val : cur.shoeOverride,
+            bagOverride: schemeKey == 'bags' ? val : cur.bagOverride,
+            uniformClothOverride: schemeKey == 'uniforms' ? val : cur.uniformClothOverride,
+            stitchingOverride: schemeKey == 'stitching_charges' ? val : cur.stitchingOverride,
+            notebookOverride: schemeKey == 'exercise_notebook' ? val : cur.notebookOverride,
+            updatedAt: DateTime.now().toIso8601String(),
+          );
         }
 
-        return 0.0;
+        updateAlloc('OEBC', 'PDY', oPdy);
+        updateAlloc('OEBC', 'KKL', oKkl);
+        updateAlloc('OEBC', 'MAHE', oMahe);
+        updateAlloc('OEBC', 'YANAM', oYanam);
+
+        updateAlloc('SC', 'PDY', sPdy);
+        updateAlloc('SC', 'KKL', sKkl);
+        updateAlloc('SC', 'MAHE', sMahe);
+        updateAlloc('SC', 'YANAM', sYanam);
+
+        processedRows++;
       }
 
-      final oPdy = parseVal(r, oPdyCol);
-      final oKkl = parseVal(r, oKklCol);
-      final oMahe = parseVal(r, oMaheCol);
-      final oYanam = parseVal(r, oYanamCol);
-
-      final sPdy = parseVal(r, sPdyCol);
-      final sKkl = parseVal(r, sKklCol);
-      final sMahe = parseVal(r, sMaheCol);
-      final sYanam = parseVal(r, sYanamCol);
-
-      void updateAlloc(String comm, String reg, double val) {
-        final cur = map[comm]![reg]!;
-        map[comm]![reg] = ProcurementBudgetAllocation(
-          id: cur.id,
-          academicYearId: academicYearId,
-          community: comm,
-          region: reg,
-          fundProvided: schemeKey == 'fund_provided' ? val : cur.fundProvided,
-          cursiveNotebookOverride: schemeKey == 'cursive_notebook' ? val : cur.cursiveNotebookOverride,
-          ncertBooksOverride: schemeKey == 'ncert_textbooks' ? val : cur.ncertBooksOverride,
-          samacheerBooksOverride: schemeKey == 'samacheer_kalvi' ? val : cur.samacheerBooksOverride,
-          shoeOverride: schemeKey == 'shoes' ? val : cur.shoeOverride,
-          bagOverride: schemeKey == 'bags' ? val : cur.bagOverride,
-          uniformClothOverride: schemeKey == 'uniforms' ? val : cur.uniformClothOverride,
-          stitchingOverride: schemeKey == 'stitching_charges' ? val : cur.stitchingOverride,
-          notebookOverride: schemeKey == 'exercise_notebook' ? val : cur.notebookOverride,
-          updatedAt: DateTime.now().toIso8601String(),
-        );
+      final List<ProcurementBudgetAllocation> toSave = [];
+      for (var comm in ['OEBC', 'SC']) {
+        for (var r in regions) {
+          final alloc = map[comm]?[r];
+          if (alloc != null) toSave.add(alloc);
+        }
       }
 
-      updateAlloc('OEBC', 'PDY', oPdy);
-      updateAlloc('OEBC', 'KKL', oKkl);
-      updateAlloc('OEBC', 'MAHE', oMahe);
-      updateAlloc('OEBC', 'YANAM', oYanam);
+      await _procurementRepo.saveAllAllocations(toSave);
 
-      updateAlloc('SC', 'PDY', sPdy);
-      updateAlloc('SC', 'KKL', sKkl);
-      updateAlloc('SC', 'MAHE', sMahe);
-      updateAlloc('SC', 'YANAM', sYanam);
-
-      processedRows++;
+      return {
+        'success': true,
+        'updatedCount': processedRows,
+        'message': 'Successfully imported $processedRows budget items. Sequential balances, totals, and final net budget have been dynamically calculated by the system.',
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'error': 'Failed to process Excel file: $e',
+      };
     }
-
-    final List<ProcurementBudgetAllocation> toSave = [];
-    for (var comm in ['OEBC', 'SC']) {
-      for (var r in regions) {
-        if (map[comm]?[r] != null) toSave.add(map[comm]![r]!);
-      }
-    }
-
-    await _procurementRepo.saveAllAllocations(toSave);
-
-    return {
-      'success': true,
-      'updatedCount': processedRows,
-      'message': 'Successfully imported $processedRows budget items. Sequential balances and final net balances have been dynamically calculated.',
-    };
   }
 
   /// Clears manual override records for the academic year so calculations default 100% to live nominal roll data
@@ -1058,41 +1093,40 @@ class ProcurementBudgetService {
     final db = await _dbHelper.database;
     final ayName = await _getAcademicYearName(db, academicYearId);
 
+    // 1. Fetch 100% dynamic baseline system calculations derived from student census & DB rates
+    final baseline = await computeBaselineSystemCosts(academicYearId, isActual: isActual);
+
     final Map<String, Map<String, double>> ncertCosts = {
-      'OEBC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
-      'SC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
+      'OEBC': Map<String, double>.from(baseline['ncert_textbooks']?.oebcValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
+      'SC': Map<String, double>.from(baseline['ncert_textbooks']?.scValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
     };
     final Map<String, Map<String, double>> samacheerCosts = {
-      'OEBC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
-      'SC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
+      'OEBC': Map<String, double>.from(baseline['samacheer_kalvi']?.oebcValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
+      'SC': Map<String, double>.from(baseline['samacheer_kalvi']?.scValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
     };
     final Map<String, Map<String, double>> shoeCosts = {
-      'OEBC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
-      'SC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
+      'OEBC': Map<String, double>.from(baseline['shoes']?.oebcValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
+      'SC': Map<String, double>.from(baseline['shoes']?.scValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
     };
     final Map<String, Map<String, double>> bagCosts = {
-      'OEBC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
-      'SC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
+      'OEBC': Map<String, double>.from(baseline['bags']?.oebcValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
+      'SC': Map<String, double>.from(baseline['bags']?.scValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
     };
     final Map<String, Map<String, double>> uniformClothCosts = {
-      'OEBC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
-      'SC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
+      'OEBC': Map<String, double>.from(baseline['uniforms']?.oebcValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
+      'SC': Map<String, double>.from(baseline['uniforms']?.scValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
     };
     final Map<String, Map<String, double>> stitchingCosts = {
-      'OEBC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
-      'SC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
+      'OEBC': Map<String, double>.from(baseline['stitching_charges']?.oebcValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
+      'SC': Map<String, double>.from(baseline['stitching_charges']?.scValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
     };
     final Map<String, Map<String, double>> notebookCosts = {
-      'OEBC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
-      'SC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
+      'OEBC': Map<String, double>.from(baseline['exercise_notebook']?.oebcValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
+      'SC': Map<String, double>.from(baseline['exercise_notebook']?.scValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
     };
     final Map<String, Map<String, double>> cursiveCosts = {
-      'OEBC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
-      'SC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
-    };
-    final Map<String, Map<String, double>> fundProvided = {
-      'OEBC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
-      'SC': {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0},
+      'OEBC': Map<String, double>.from(baseline['cursive_notebook']?.oebcValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
+      'SC': Map<String, double>.from(baseline['cursive_notebook']?.scValues ?? {'PDY': 0.0, 'KKL': 0.0, 'MAHE': 0.0, 'YANAM': 0.0}),
     };
 
     // 2. Fetch saved allocations & manual inputs from DB
@@ -1107,7 +1141,17 @@ class ProcurementBudgetService {
       allocMap[comm]![reg] = a;
     }
 
-    // Track override flags per scheme row
+    // 3. Extract Scheme-Wise Allocated Budgets from user input / allocations
+    final Map<String, Map<String, double>> allocNcert = {'OEBC': {}, 'SC': {}};
+    final Map<String, Map<String, double>> allocSamacheer = {'OEBC': {}, 'SC': {}};
+    final Map<String, Map<String, double>> allocShoes = {'OEBC': {}, 'SC': {}};
+    final Map<String, Map<String, double>> allocBags = {'OEBC': {}, 'SC': {}};
+    final Map<String, Map<String, double>> allocUniformCloth = {'OEBC': {}, 'SC': {}};
+    final Map<String, Map<String, double>> allocStitching = {'OEBC': {}, 'SC': {}};
+    final Map<String, Map<String, double>> allocNotebook = {'OEBC': {}, 'SC': {}};
+    final Map<String, Map<String, double>> allocCursive = {'OEBC': {}, 'SC': {}};
+    final Map<String, Map<String, double>> fundProvided = {'OEBC': {}, 'SC': {}};
+
     bool ncertOverridden = false;
     bool samacheerOverridden = false;
     bool shoeOverridden = false;
@@ -1120,87 +1164,74 @@ class ProcurementBudgetService {
 
     for (var r in regions) {
       final oAlloc = allocMap['OEBC']?[r];
-      if (oAlloc?.ncertBooksOverride != null && oAlloc!.ncertBooksOverride! > 0.0) {
-        ncertCosts['OEBC']![r] = oAlloc.ncertBooksOverride!;
-        ncertOverridden = true;
-      }
-      if (oAlloc?.samacheerBooksOverride != null && oAlloc!.samacheerBooksOverride! > 0.0) {
-        samacheerCosts['OEBC']![r] = oAlloc.samacheerBooksOverride!;
-        samacheerOverridden = true;
-      }
-      if (oAlloc?.shoeOverride != null && oAlloc!.shoeOverride! > 0.0) {
-        shoeCosts['OEBC']![r] = oAlloc.shoeOverride!;
-        shoeOverridden = true;
-      }
-      if (oAlloc?.bagOverride != null && oAlloc!.bagOverride! > 0.0) {
-        bagCosts['OEBC']![r] = oAlloc.bagOverride!;
-        bagOverridden = true;
-      }
-      if (oAlloc?.uniformClothOverride != null && oAlloc!.uniformClothOverride! > 0.0) {
-        uniformClothCosts['OEBC']![r] = oAlloc.uniformClothOverride!;
-        uniformOverridden = true;
-      }
-      if (oAlloc?.stitchingOverride != null && oAlloc!.stitchingOverride! > 0.0) {
-        stitchingCosts['OEBC']![r] = oAlloc.stitchingOverride!;
-        stitchingOverridden = true;
-      }
-      if (oAlloc?.notebookOverride != null && oAlloc!.notebookOverride! > 0.0) {
-        notebookCosts['OEBC']![r] = oAlloc.notebookOverride!;
-        notebookOverridden = true;
-      }
-      if (oAlloc?.cursiveNotebookOverride != null && oAlloc!.cursiveNotebookOverride! > 0.0) {
-        cursiveCosts['OEBC']![r] = oAlloc.cursiveNotebookOverride!;
-        cursiveOverridden = true;
-      }
-
-      final sAlloc = allocMap['SC']?[r];
-      if (sAlloc?.ncertBooksOverride != null && sAlloc!.ncertBooksOverride! > 0.0) {
-        ncertCosts['SC']![r] = sAlloc.ncertBooksOverride!;
-        ncertOverridden = true;
-      }
-      if (sAlloc?.samacheerBooksOverride != null && sAlloc!.samacheerBooksOverride! > 0.0) {
-        samacheerCosts['SC']![r] = sAlloc.samacheerBooksOverride!;
-        samacheerOverridden = true;
-      }
-      if (sAlloc?.shoeOverride != null && sAlloc!.shoeOverride! > 0.0) {
-        shoeCosts['SC']![r] = sAlloc.shoeOverride!;
-        shoeOverridden = true;
-      }
-      if (sAlloc?.bagOverride != null && sAlloc!.bagOverride! > 0.0) {
-        bagCosts['SC']![r] = sAlloc.bagOverride!;
-        bagOverridden = true;
-      }
-      if (sAlloc?.uniformClothOverride != null && sAlloc!.uniformClothOverride! > 0.0) {
-        uniformClothCosts['SC']![r] = sAlloc.uniformClothOverride!;
-        uniformOverridden = true;
-      }
-      if (sAlloc?.stitchingOverride != null && sAlloc!.stitchingOverride! > 0.0) {
-        stitchingCosts['SC']![r] = sAlloc.stitchingOverride!;
-        stitchingOverridden = true;
-      }
-      if (sAlloc?.notebookOverride != null && sAlloc!.notebookOverride! > 0.0) {
-        notebookCosts['SC']![r] = sAlloc.notebookOverride!;
-        notebookOverridden = true;
-      }
-      if (sAlloc?.cursiveNotebookOverride != null && sAlloc!.cursiveNotebookOverride! > 0.0) {
-        cursiveCosts['SC']![r] = sAlloc.cursiveNotebookOverride!;
-        cursiveOverridden = true;
-      }
-    }
-
-    for (var r in regions) {
-      final oAlloc = allocMap['OEBC']?[r];
       final sAlloc = allocMap['SC']?[r];
 
-      // Use strictly what the user uploaded or entered; do not auto-derive from product sums
-      fundProvided['OEBC']![r] = oAlloc?.fundProvided ?? 0.0;
-      fundProvided['SC']![r] = sAlloc?.fundProvided ?? 0.0;
-      if (fundProvided['OEBC']![r]! > 0.0 || fundProvided['SC']![r]! > 0.0) {
+      allocNcert['OEBC']![r] = oAlloc?.ncertBooksOverride ?? 0.0;
+      allocNcert['SC']![r] = sAlloc?.ncertBooksOverride ?? 0.0;
+      if (allocNcert['OEBC']![r]! > 0 || allocNcert['SC']![r]! > 0) ncertOverridden = true;
+
+      allocSamacheer['OEBC']![r] = oAlloc?.samacheerBooksOverride ?? 0.0;
+      allocSamacheer['SC']![r] = sAlloc?.samacheerBooksOverride ?? 0.0;
+      if (allocSamacheer['OEBC']![r]! > 0 || allocSamacheer['SC']![r]! > 0) samacheerOverridden = true;
+
+      allocShoes['OEBC']![r] = oAlloc?.shoeOverride ?? 0.0;
+      allocShoes['SC']![r] = sAlloc?.shoeOverride ?? 0.0;
+      if (allocShoes['OEBC']![r]! > 0 || allocShoes['SC']![r]! > 0) shoeOverridden = true;
+
+      allocBags['OEBC']![r] = oAlloc?.bagOverride ?? 0.0;
+      allocBags['SC']![r] = sAlloc?.bagOverride ?? 0.0;
+      if (allocBags['OEBC']![r]! > 0 || allocBags['SC']![r]! > 0) bagOverridden = true;
+
+      allocUniformCloth['OEBC']![r] = oAlloc?.uniformClothOverride ?? 0.0;
+      allocUniformCloth['SC']![r] = sAlloc?.uniformClothOverride ?? 0.0;
+      if (allocUniformCloth['OEBC']![r]! > 0 || allocUniformCloth['SC']![r]! > 0) uniformOverridden = true;
+
+      allocStitching['OEBC']![r] = oAlloc?.stitchingOverride ?? 0.0;
+      allocStitching['SC']![r] = sAlloc?.stitchingOverride ?? 0.0;
+      if (allocStitching['OEBC']![r]! > 0 || allocStitching['SC']![r]! > 0) stitchingOverridden = true;
+
+      allocNotebook['OEBC']![r] = oAlloc?.notebookOverride ?? 0.0;
+      allocNotebook['SC']![r] = sAlloc?.notebookOverride ?? 0.0;
+      if (allocNotebook['OEBC']![r]! > 0 || allocNotebook['SC']![r]! > 0) notebookOverridden = true;
+
+      allocCursive['OEBC']![r] = oAlloc?.cursiveNotebookOverride ?? 0.0;
+      allocCursive['SC']![r] = sAlloc?.cursiveNotebookOverride ?? 0.0;
+      if (allocCursive['OEBC']![r]! > 0 || allocCursive['SC']![r]! > 0) cursiveOverridden = true;
+
+      final oebcSchemeSum = allocNcert['OEBC']![r]! +
+          allocSamacheer['OEBC']![r]! +
+          allocShoes['OEBC']![r]! +
+          allocBags['OEBC']![r]! +
+          allocUniformCloth['OEBC']![r]! +
+          allocStitching['OEBC']![r]! +
+          allocNotebook['OEBC']![r]! +
+          allocCursive['OEBC']![r]!;
+
+      final scSchemeSum = allocNcert['SC']![r]! +
+          allocSamacheer['SC']![r]! +
+          allocShoes['SC']![r]! +
+          allocBags['SC']![r]! +
+          allocUniformCloth['SC']![r]! +
+          allocStitching['SC']![r]! +
+          allocNotebook['SC']![r]! +
+          allocCursive['SC']![r]!;
+
+      if (oAlloc != null && oAlloc.fundProvided > 0.0) {
+        fundProvided['OEBC']![r] = oAlloc.fundProvided;
         fundProvidedOverridden = true;
+      } else {
+        fundProvided['OEBC']![r] = oebcSchemeSum;
+      }
+
+      if (sAlloc != null && sAlloc.fundProvided > 0.0) {
+        fundProvided['SC']![r] = sAlloc.fundProvided;
+        fundProvidedOverridden = true;
+      } else {
+        fundProvided['SC']![r] = scSchemeSum;
       }
     }
 
-    // --- E. BUILD SEQUENTIAL MATRIX ROWS AND RUNNING BALANCES ---
+    // --- E. BUILD MATRIX ROWS: SCHEME BUDGET ALLOCATIONS & BALANCES ---
     final List<ProcurementMatrixRow> matrixRows = [];
 
     // Helper to construct a matrix row
@@ -1235,227 +1266,238 @@ class ProcurementBudgetService {
       );
     }
 
-    // Initialize running balances per cell
-    final Map<String, double> runningBalOebc = {};
-    final Map<String, double> runningBalSc = {};
-    for (var r in regions) {
-      runningBalOebc[r] = fundProvided['OEBC']![r]!;
-      runningBalSc[r] = fundProvided['SC']![r]!;
-    }
-
     // 1. FUND PROVIDED IN BUDGET
     final row1 = createRow(
       key: 'fund_provided',
       label: 'FUND PROVIDED IN BUDGET',
-      oebc: fundProvided['OEBC']!,
-      sc: fundProvided['SC']!,
+      oebc: fundProvided['OEBC'] ?? {},
+      sc: fundProvided['SC'] ?? {},
       isHeader: true,
       isManualOverride: fundProvidedOverridden,
     );
     matrixRows.add(row1);
 
-    // 2. NCERT TEXTBOOKS
+    // 2. NCERT TEXTBOOKS (Allocated Budget)
     final rowNcert = createRow(
       key: 'ncert_textbooks',
       label: 'NCERT TEXTBOOKS',
-      oebc: ncertCosts['OEBC']!,
-      sc: ncertCosts['SC']!,
+      oebc: allocNcert['OEBC'] ?? {},
+      sc: allocNcert['SC'] ?? {},
       isManualOverride: ncertOverridden,
     );
     matrixRows.add(rowNcert);
 
-    // 3. BALANCE (After NCERT Textbooks)
+    // 3. BALANCE (Allocated Budget - Dynamic Requirement Cost)
+    final Map<String, double> balNcertOebc = {};
+    final Map<String, double> balNcertSc = {};
     for (var r in regions) {
-      runningBalOebc[r] = runningBalOebc[r]! - ncertCosts['OEBC']![r]!;
-      runningBalSc[r] = runningBalSc[r]! - ncertCosts['SC']![r]!;
+      balNcertOebc[r] = (allocNcert['OEBC']?[r] ?? 0.0) - (ncertCosts['OEBC']?[r] ?? 0.0);
+      balNcertSc[r] = (allocNcert['SC']?[r] ?? 0.0) - (ncertCosts['SC']?[r] ?? 0.0);
     }
     final balNcert = createRow(
       key: 'balance_ncert',
       label: 'BALANCE',
-      oebc: runningBalOebc,
-      sc: runningBalSc,
+      oebc: balNcertOebc,
+      sc: balNcertSc,
       isBalance: true,
     );
     matrixRows.add(balNcert);
 
-    // 4. SAMACHEER KALVI TEXTBOOKS
+    // 4. SAMACHEER KALVI TEXTBOOKS (Allocated Budget)
     final rowSam = createRow(
       key: 'samacheer_kalvi',
       label: 'SAMACHEER KALVI TEXTBOOKS',
-      oebc: samacheerCosts['OEBC']!,
-      sc: samacheerCosts['SC']!,
+      oebc: allocSamacheer['OEBC'] ?? {},
+      sc: allocSamacheer['SC'] ?? {},
       isManualOverride: samacheerOverridden,
     );
     matrixRows.add(rowSam);
 
-    // 5. BALANCE (After Samacheer Kalvi)
+    // 5. BALANCE (Allocated Budget - Dynamic Requirement Cost)
+    final Map<String, double> balSamOebc = {};
+    final Map<String, double> balSamSc = {};
     for (var r in regions) {
-      runningBalOebc[r] = runningBalOebc[r]! - samacheerCosts['OEBC']![r]!;
-      runningBalSc[r] = runningBalSc[r]! - samacheerCosts['SC']![r]!;
+      balSamOebc[r] = (allocSamacheer['OEBC']?[r] ?? 0.0) - (samacheerCosts['OEBC']?[r] ?? 0.0);
+      balSamSc[r] = (allocSamacheer['SC']?[r] ?? 0.0) - (samacheerCosts['SC']?[r] ?? 0.0);
     }
     final balSam = createRow(
       key: 'balance_samacheer',
       label: 'BALANCE',
-      oebc: runningBalOebc,
-      sc: runningBalSc,
+      oebc: balSamOebc,
+      sc: balSamSc,
       isBalance: true,
     );
     matrixRows.add(balSam);
 
-    // 6. SHOES SCHEME
+    // 6. SHOES SCHEME (Allocated Budget)
     final rowShoes = createRow(
       key: 'shoes',
       label: 'SHOES SCHEME',
-      oebc: shoeCosts['OEBC']!,
-      sc: shoeCosts['SC']!,
+      oebc: allocShoes['OEBC'] ?? {},
+      sc: allocShoes['SC'] ?? {},
       isManualOverride: shoeOverridden,
     );
     matrixRows.add(rowShoes);
 
-    // 7. BALANCE (After Shoes)
+    // 7. BALANCE (Allocated Budget - Dynamic Requirement Cost)
+    final Map<String, double> balShoesOebc = {};
+    final Map<String, double> balShoesSc = {};
     for (var r in regions) {
-      runningBalOebc[r] = runningBalOebc[r]! - shoeCosts['OEBC']![r]!;
-      runningBalSc[r] = runningBalSc[r]! - shoeCosts['SC']![r]!;
+      balShoesOebc[r] = (allocShoes['OEBC']?[r] ?? 0.0) - (shoeCosts['OEBC']?[r] ?? 0.0);
+      balShoesSc[r] = (allocShoes['SC']?[r] ?? 0.0) - (shoeCosts['SC']?[r] ?? 0.0);
     }
     final balShoes = createRow(
       key: 'balance_shoes',
       label: 'BALANCE',
-      oebc: runningBalOebc,
-      sc: runningBalSc,
+      oebc: balShoesOebc,
+      sc: balShoesSc,
       isBalance: true,
     );
     matrixRows.add(balShoes);
 
-    // 8. UNIFORM CLOTH MATERIAL
+    // 8. UNIFORM CLOTH MATERIAL (Allocated Budget)
     final rowUniforms = createRow(
       key: 'uniforms',
       label: 'UNIFORM CLOTH MATERIAL',
-      oebc: uniformClothCosts['OEBC']!,
-      sc: uniformClothCosts['SC']!,
+      oebc: allocUniformCloth['OEBC'] ?? {},
+      sc: allocUniformCloth['SC'] ?? {},
       isManualOverride: uniformOverridden,
     );
     matrixRows.add(rowUniforms);
 
-    // 9. STITCHING CHARGES
+    // 9. STITCHING CHARGES (Allocated Budget)
     final rowStitching = createRow(
       key: 'stitching_charges',
       label: 'STITCHING CHARGES',
-      oebc: stitchingCosts['OEBC']!,
-      sc: stitchingCosts['SC']!,
+      oebc: allocStitching['OEBC'] ?? {},
+      sc: allocStitching['SC'] ?? {},
       isManualOverride: stitchingOverridden,
     );
     matrixRows.add(rowStitching);
 
-    // 10. BALANCE (After Uniform Cloth & Stitching Charges)
+    // 10. BALANCE (Combined Uniform & Stitching: Allocated Budgets - Dynamic Requirement Costs)
+    final Map<String, double> balUniformOebc = {};
+    final Map<String, double> balUniformSc = {};
     for (var r in regions) {
-      runningBalOebc[r] = runningBalOebc[r]! - uniformClothCosts['OEBC']![r]! - stitchingCosts['OEBC']![r]!;
-      runningBalSc[r] = runningBalSc[r]! - uniformClothCosts['SC']![r]! - stitchingCosts['SC']![r]!;
+      final allocTotalOebc = (allocUniformCloth['OEBC']?[r] ?? 0.0) + (allocStitching['OEBC']?[r] ?? 0.0);
+      final reqTotalOebc = (uniformClothCosts['OEBC']?[r] ?? 0.0) + (stitchingCosts['OEBC']?[r] ?? 0.0);
+      balUniformOebc[r] = allocTotalOebc - reqTotalOebc;
+
+      final allocTotalSc = (allocUniformCloth['SC']?[r] ?? 0.0) + (allocStitching['SC']?[r] ?? 0.0);
+      final reqTotalSc = (uniformClothCosts['SC']?[r] ?? 0.0) + (stitchingCosts['SC']?[r] ?? 0.0);
+      balUniformSc[r] = allocTotalSc - reqTotalSc;
     }
     final balUniforms = createRow(
       key: 'balance_stitching',
       label: 'BALANCE',
-      oebc: runningBalOebc,
-      sc: runningBalSc,
+      oebc: balUniformOebc,
+      sc: balUniformSc,
       isBalance: true,
     );
     matrixRows.add(balUniforms);
 
-    // 11. EXERCISE NOTEBOOKS
+    // 11. EXERCISE NOTEBOOKS (Allocated Budget)
     final rowExercise = createRow(
       key: 'exercise_notebook',
       label: 'EXERCISE NOTEBOOKS',
-      oebc: notebookCosts['OEBC']!,
-      sc: notebookCosts['SC']!,
+      oebc: allocNotebook['OEBC'] ?? {},
+      sc: allocNotebook['SC'] ?? {},
       isManualOverride: notebookOverridden,
     );
     matrixRows.add(rowExercise);
 
-    // 12. BALANCE (After Exercise Notebooks)
+    // 12. BALANCE (Allocated Budget - Dynamic Requirement Cost)
+    final Map<String, double> balExerciseOebc = {};
+    final Map<String, double> balExerciseSc = {};
     for (var r in regions) {
-      runningBalOebc[r] = runningBalOebc[r]! - notebookCosts['OEBC']![r]!;
-      runningBalSc[r] = runningBalSc[r]! - notebookCosts['SC']![r]!;
+      balExerciseOebc[r] = (allocNotebook['OEBC']?[r] ?? 0.0) - (notebookCosts['OEBC']?[r] ?? 0.0);
+      balExerciseSc[r] = (allocNotebook['SC']?[r] ?? 0.0) - (notebookCosts['SC']?[r] ?? 0.0);
     }
     final balExercise = createRow(
       key: 'balance_exercise_nb',
       label: 'BALANCE',
-      oebc: runningBalOebc,
-      sc: runningBalSc,
+      oebc: balExerciseOebc,
+      sc: balExerciseSc,
       isBalance: true,
     );
     matrixRows.add(balExercise);
 
-    // 13. SCHOOL BAGS SCHEME
+    // 13. SCHOOL BAGS SCHEME (Allocated Budget)
     final rowBags = createRow(
       key: 'bags',
       label: 'SCHOOL BAGS SCHEME',
-      oebc: bagCosts['OEBC']!,
-      sc: bagCosts['SC']!,
+      oebc: allocBags['OEBC'] ?? {},
+      sc: allocBags['SC'] ?? {},
       isManualOverride: bagOverridden,
     );
     matrixRows.add(rowBags);
 
-    // 14. BALANCE (After Bags)
+    // 14. BALANCE (Allocated Budget - Dynamic Requirement Cost)
+    final Map<String, double> balBagsOebc = {};
+    final Map<String, double> balBagsSc = {};
     for (var r in regions) {
-      runningBalOebc[r] = runningBalOebc[r]! - (bagCosts['OEBC']?[r] ?? 0.0);
-      runningBalSc[r] = runningBalSc[r]! - (bagCosts['SC']?[r] ?? 0.0);
+      balBagsOebc[r] = (allocBags['OEBC']?[r] ?? 0.0) - (bagCosts['OEBC']?[r] ?? 0.0);
+      balBagsSc[r] = (allocBags['SC']?[r] ?? 0.0) - (bagCosts['SC']?[r] ?? 0.0);
     }
     final balBags = createRow(
       key: 'balance_bags',
       label: 'BALANCE',
-      oebc: runningBalOebc,
-      sc: runningBalSc,
+      oebc: balBagsOebc,
+      sc: balBagsSc,
       isBalance: true,
     );
     matrixRows.add(balBags);
 
-    // 15. CURSIVE WRITING NOTEBOOKS
+    // 15. CURSIVE WRITING NOTEBOOKS (Allocated Budget)
     final rowCursive = createRow(
       key: 'cursive_notebook',
       label: 'CURSIVE WRITING NOTEBOOKS',
-      oebc: cursiveCosts['OEBC']!,
-      sc: cursiveCosts['SC']!,
+      oebc: allocCursive['OEBC'] ?? {},
+      sc: allocCursive['SC'] ?? {},
       isManualOverride: cursiveOverridden,
     );
     matrixRows.add(rowCursive);
 
-    // 16. BALANCE (After Cursive Writing Notebooks)
+    // 16. BALANCE (Allocated Budget - Dynamic Requirement Cost)
+    final Map<String, double> balCursiveOebc = {};
+    final Map<String, double> balCursiveSc = {};
     for (var r in regions) {
-      runningBalOebc[r] = runningBalOebc[r]! - cursiveCosts['OEBC']![r]!;
-      runningBalSc[r] = runningBalSc[r]! - cursiveCosts['SC']![r]!;
+      balCursiveOebc[r] = (allocCursive['OEBC']?[r] ?? 0.0) - (cursiveCosts['OEBC']?[r] ?? 0.0);
+      balCursiveSc[r] = (allocCursive['SC']?[r] ?? 0.0) - (cursiveCosts['SC']?[r] ?? 0.0);
     }
     final balCursive = createRow(
       key: 'balance_cursive_nb',
       label: 'BALANCE',
-      oebc: runningBalOebc,
-      sc: runningBalSc,
+      oebc: balCursiveOebc,
+      sc: balCursiveSc,
       isBalance: true,
     );
     matrixRows.add(balCursive);
 
-    // Total Expenditure Incurred So Far Calculation
+    // Live Dynamic Requirement Expenditure Incurred So Far Calculation
     final Map<String, double> expSoFarOebc = {};
     final Map<String, double> expSoFarSc = {};
     for (var r in regions) {
-      expSoFarOebc[r] = uniformClothCosts['OEBC']![r]! +
-          stitchingCosts['OEBC']![r]! +
-          shoeCosts['OEBC']![r]! +
+      expSoFarOebc[r] = (uniformClothCosts['OEBC']?[r] ?? 0.0) +
+          (stitchingCosts['OEBC']?[r] ?? 0.0) +
+          (shoeCosts['OEBC']?[r] ?? 0.0) +
           (bagCosts['OEBC']?[r] ?? 0.0) +
-          samacheerCosts['OEBC']![r]! +
-          ncertCosts['OEBC']![r]! +
-          notebookCosts['OEBC']![r]! +
-          cursiveCosts['OEBC']![r]!;
+          (samacheerCosts['OEBC']?[r] ?? 0.0) +
+          (ncertCosts['OEBC']?[r] ?? 0.0) +
+          (notebookCosts['OEBC']?[r] ?? 0.0) +
+          (cursiveCosts['OEBC']?[r] ?? 0.0);
 
-      expSoFarSc[r] = uniformClothCosts['SC']![r]! +
-          stitchingCosts['SC']![r]! +
-          shoeCosts['SC']![r]! +
+      expSoFarSc[r] = (uniformClothCosts['SC']?[r] ?? 0.0) +
+          (stitchingCosts['SC']?[r] ?? 0.0) +
+          (shoeCosts['SC']?[r] ?? 0.0) +
           (bagCosts['SC']?[r] ?? 0.0) +
-          samacheerCosts['SC']![r]! +
-          ncertCosts['SC']![r]! +
-          notebookCosts['SC']![r]! +
-          cursiveCosts['SC']![r]!;
+          (samacheerCosts['SC']?[r] ?? 0.0) +
+          (ncertCosts['SC']?[r] ?? 0.0) +
+          (notebookCosts['SC']?[r] ?? 0.0) +
+          (cursiveCosts['SC']?[r] ?? 0.0);
     }
 
-    // 16. EXPENDITURE INCURRED SO FAR
+    // 17. EXPENDITURE INCURRED SO FAR (Total Dynamic Requirement)
     final row16 = createRow(
       key: 'expenditure_so_far',
       label: 'EXPENDITURE INCURRED SO FAR',
@@ -1465,15 +1507,15 @@ class ProcurementBudgetService {
     );
     matrixRows.add(row16);
 
-    // Final Net Balance (Fund - Exp so far)
+    // Final Net Balance (Total Fund Provided - Total Expenditure Incurred So Far)
     final Map<String, double> finalBalOebc = {};
     final Map<String, double> finalBalSc = {};
     for (var r in regions) {
-      finalBalOebc[r] = fundProvided['OEBC']![r]! - expSoFarOebc[r]!;
-      finalBalSc[r] = fundProvided['SC']![r]! - expSoFarSc[r]!;
+      finalBalOebc[r] = (fundProvided['OEBC']?[r] ?? 0.0) - (expSoFarOebc[r] ?? 0.0);
+      finalBalSc[r] = (fundProvided['SC']?[r] ?? 0.0) - (expSoFarSc[r] ?? 0.0);
     }
 
-    // 17. FINAL BALANCE
+    // 18. FINAL BALANCE (Net Available Surplus / Deficit)
     final row17 = createRow(
       key: 'final_balance',
       label: 'BALANCE',
@@ -1492,7 +1534,7 @@ class ProcurementBudgetService {
 
     final Map<String, double> regionTotals = {};
     for (var r in regions) {
-      regionTotals[r] = expSoFarOebc[r]! + expSoFarSc[r]!;
+      regionTotals[r] = (expSoFarOebc[r] ?? 0.0) + (expSoFarSc[r] ?? 0.0);
     }
 
     return ProcurementBudgetMatrixResult(
@@ -1509,7 +1551,7 @@ class ProcurementBudgetService {
     );
   }
 
-  /// Generate Excel file matching exact Directorate of School Education table layout
+  /// Generate Excel export with only regional scheme items (no balance rows, no total columns)
   Future<List<int>> generateExcelReport(ProcurementBudgetMatrixResult result) async {
     final excel = Excel.createExcel();
     final sheetName = 'BUDGET BOOKED';
@@ -1536,21 +1578,11 @@ class ProcurementBudgetService {
       bold: true,
       horizontalAlign: HorizontalAlign.Center,
     );
-    final totalBg = CellStyle(
-      backgroundColorHex: ExcelColor.fromHexString('#234E52'),
-      fontColorHex: ExcelColor.white,
+    final fundLabelStyle = CellStyle(
       bold: true,
-      horizontalAlign: HorizontalAlign.Center,
-    );
-    final balanceStyle = CellStyle(
-      backgroundColorHex: ExcelColor.fromHexString('#FEFCBF'),
-      bold: true,
-      horizontalAlign: HorizontalAlign.Right,
-    );
-    final summaryStyle = CellStyle(
-      backgroundColorHex: ExcelColor.fromHexString('#E2E8F0'),
-      bold: true,
-      horizontalAlign: HorizontalAlign.Right,
+      fontColorHex: ExcelColor.fromHexString('#047857'),
+      backgroundColorHex: ExcelColor.fromHexString('#ECFDF5'),
+      horizontalAlign: HorizontalAlign.Left,
     );
     final itemLabelStyle = CellStyle(
       bold: true,
@@ -1566,84 +1598,70 @@ class ProcurementBudgetService {
     ]);
     sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0)).cellStyle = headerBg;
 
-    // Row 2: Community Super-headers
-    // ITEM(0), OEBC(1..5), SC(6..10), GRAND TOTAL(11)
+    // Row 2: Community Super-headers (OEBC: cols 1..4, SC: cols 5..8) - NO TOTAL COLUMNS
     sheet.appendRow([
       TextCellValue(''),
-      TextCellValue('OEBC'),
+      TextCellValue('OEBC / GENERAL CATEGORY'),
       TextCellValue(''),
       TextCellValue(''),
       TextCellValue(''),
-      TextCellValue(''),
-      TextCellValue('SC'),
-      TextCellValue(''),
+      TextCellValue('SC CATEGORY'),
       TextCellValue(''),
       TextCellValue(''),
       TextCellValue(''),
-      TextCellValue('TOTAL'),
     ]);
 
-    for (int col = 1; col <= 5; col++) {
+    for (int col = 1; col <= 4; col++) {
       sheet.cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: 1)).cellStyle = oebcBg;
     }
-    for (int col = 6; col <= 10; col++) {
+    for (int col = 5; col <= 8; col++) {
       sheet.cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: 1)).cellStyle = scBg;
     }
-    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 11, rowIndex: 1)).cellStyle = totalBg;
 
-    // Row 3: Sub-columns
+    // Row 3: Sub-columns (ITEM | PDY | KKL | MAHE | YANAM | PDY | KKL | MAHE | YANAM) - NO TOTAL COLUMNS
     sheet.appendRow([
-      TextCellValue('ITEM'),
+      TextCellValue('ITEM / SCHEME'),
       TextCellValue('PDY'),
       TextCellValue('KKL'),
       TextCellValue('MAHE'),
       TextCellValue('YANAM'),
-      TextCellValue('TOTAL'),
       TextCellValue('PDY'),
       TextCellValue('KKL'),
       TextCellValue('MAHE'),
       TextCellValue('YANAM'),
-      TextCellValue('TOTAL'),
-      TextCellValue('TOTAL'),
     ]);
 
     sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 2)).cellStyle = headerBg;
-    for (int col = 1; col <= 5; col++) {
+    for (int col = 1; col <= 4; col++) {
       sheet.cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: 2)).cellStyle = oebcBg;
     }
-    for (int col = 6; col <= 10; col++) {
+    for (int col = 5; col <= 8; col++) {
       sheet.cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: 2)).cellStyle = scBg;
     }
-    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 11, rowIndex: 2)).cellStyle = totalBg;
 
-    // Data Rows
+    // Data Rows: Only scheme item rows — exclude all balance rows and summary rows
+    final itemRows = result.rows.where((r) => !r.isBalanceRow && !r.isSummaryRow).toList();
+
     int rowIndex = 3;
-    for (final r in result.rows) {
+    for (final r in itemRows) {
+      final isFund = r.key == 'fund_provided';
       sheet.appendRow([
         TextCellValue(r.label),
         DoubleCellValue(r.getOebc('PDY')),
         DoubleCellValue(r.getOebc('KKL')),
         DoubleCellValue(r.getOebc('MAHE')),
         DoubleCellValue(r.getOebc('YANAM')),
-        DoubleCellValue(r.oebcTotal),
         DoubleCellValue(r.getSc('PDY')),
         DoubleCellValue(r.getSc('KKL')),
         DoubleCellValue(r.getSc('MAHE')),
         DoubleCellValue(r.getSc('YANAM')),
-        DoubleCellValue(r.scTotal),
-        DoubleCellValue(r.grandTotal),
       ]);
 
-      final isBal = r.isBalanceRow;
-      final isSumm = r.isSummaryRow || r.isHeaderOrFundRow;
-
-      final currentStyle = isBal ? balanceStyle : (isSumm ? summaryStyle : numStyle);
-
       sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIndex)).cellStyle =
-          isBal || isSumm ? summaryStyle : itemLabelStyle;
+          isFund ? fundLabelStyle : itemLabelStyle;
 
-      for (int c = 1; c <= 11; c++) {
-        sheet.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: rowIndex)).cellStyle = currentStyle;
+      for (int c = 1; c <= 8; c++) {
+        sheet.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: rowIndex)).cellStyle = numStyle;
       }
       rowIndex++;
     }

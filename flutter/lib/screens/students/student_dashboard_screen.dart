@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/app_snackbar.dart';
 import '../../core/app_theme.dart';
 import '../../repositories/academic_year_repository.dart';
 import '../../repositories/region_repository.dart';
@@ -6,6 +7,8 @@ import '../../repositories/school_repository.dart';
 import '../../repositories/student_repository.dart';
 import '../../repositories/zone_repository.dart';
 import '../../services/statistics_print_service.dart';
+import '../../services/excel_service.dart';
+import '../../services/report_service.dart';
 import '../../utils/dashboard_breakpoints.dart';
 import '../../utils/dashboard_formatters.dart';
 import '../../widgets/dashboard/chart_card.dart';
@@ -34,8 +37,10 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   final RegionRepository _regionRepo = RegionRepository();
   final ZoneRepository _zoneRepo = ZoneRepository();
   final SchoolRepository _schoolRepo = SchoolRepository();
+  final ExcelService _excelService = ExcelService();
 
   bool _isLoading = true;
+  bool _isExporting = false;
   int? _activeAyId;
   String _activeAyName = '';
   StudentSummaryMetrics? _metrics;
@@ -52,6 +57,18 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   String _selectedMgmtType = 'All Management Types';
   String _selectedGender = 'All Genders';
   String _selectedCaste = 'All Castes';
+  String _selectedScheme = 'All Schemes';
+
+  final List<String> _schemeOptions = const [
+    'All Schemes',
+    'Uniform Scheme',
+    'NCERT Textbooks',
+    'Samacheer Kalvi Textbooks',
+    'Shoes Scheme',
+    'School Bags Scheme',
+    'Exercise Notebooks',
+    'Cursive Writing Notebooks',
+  ];
 
   final List<String> _classOptions = const [
     'All Classes',
@@ -74,9 +91,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     'Class 9',
     'Class 10',
     'Class 11',
-    'Class 11 (Acc)',
     'Class 12',
-    'Class 12 (Acc)',
   ];
 
   List<String> get _regionOptions {
@@ -146,11 +161,59 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       managementTypeFilter: _selectedMgmtType,
       genderFilter: _selectedGender,
       casteFilter: _selectedCaste,
+      schemeFilter: _selectedScheme,
     );
     setState(() {
       _metrics = m;
       _isLoading = false;
     });
+  }
+
+  Future<void> _exportCensusExcel() async {
+    if (_activeAyId == null) return;
+    setState(() => _isExporting = true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Generating Student Census Excel statement...'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+
+    try {
+      final path = await _excelService.generateStudentDemographicCensusExcel(
+        academicYearId: _activeAyId!,
+        academicYearName: _activeAyName,
+        selectedClass: _selectedClass,
+        selectedRegion: _selectedRegion,
+        selectedZone: _selectedZone,
+        selectedSchool: _selectedSchool,
+        selectedMgmtType: _selectedMgmtType,
+        selectedGender: _selectedGender,
+        selectedCaste: _selectedCaste,
+        selectedScheme: _selectedScheme,
+      );
+
+      if (mounted && path.isNotEmpty) {
+        AppSnackBar.showFileSaved(
+          context,
+          title: 'Student Census statement exported successfully:',
+          filePath: path,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to export Excel: $e'),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isExporting = false);
+      }
+    }
   }
 
   @override
@@ -190,7 +253,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       header: DashboardHeader(
         title: 'Student Census & Demographic Analytics',
         subtitle: 'DIRECTORATE OF SCHOOL EDUCATION • GOVERNMENT OF PUDUCHERRY',
-        contextText: 'Scope: $_activeAyName • $_selectedRegion • $_selectedZone • $_selectedSchool • $_selectedClass',
+        contextText: 'Scope: $_activeAyName • $_selectedRegion • $_selectedZone • $_selectedSchool • $_selectedClass${_selectedScheme != 'All Schemes' ? ' • Scheme: $_selectedScheme' : ''}',
         statusBadgeText: 'STATE CENSUS NOMINAL ROLLS',
         statusBadgeColor: AppTheme.successGreen,
         accentBarColor: Colors.purple.shade700,
@@ -246,6 +309,22 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                 notes: 'Student counts compiled from school-level nominal rolls for academic session $_activeAyName.',
               );
             },
+          ),
+          ElevatedButton.icon(
+            onPressed: _isExporting ? null : _exportCensusExcel,
+            icon: _isExporting
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.file_download_outlined, size: 16),
+            label: Text(_isExporting ? 'Exporting...' : 'Export Excel'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.successGreen,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            ),
           ),
           ElevatedButton.icon(
             onPressed: _fetchMetrics,
@@ -384,6 +463,17 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
               }
             },
           ),
+          FilterDropdownSpec(
+            label: 'Scheme',
+            value: _selectedScheme,
+            items: _schemeOptions,
+            onChanged: (val) {
+              if (val != null) {
+                setState(() => _selectedScheme = val);
+                _fetchMetrics();
+              }
+            },
+          ),
         ],
         onRefresh: _fetchMetrics,
         onClear: () {
@@ -395,6 +485,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
             _selectedMgmtType = 'All Management Types';
             _selectedGender = 'All Genders';
             _selectedCaste = 'All Castes';
+            _selectedScheme = 'All Schemes';
           });
           _fetchMetrics();
         },
@@ -404,6 +495,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           if (_selectedZone != 'All Zones') 'Zone': _selectedZone,
           if (_selectedSchool != 'All Schools') 'School': _selectedSchool,
           if (_selectedClass != 'All Classes') 'Class': _selectedClass,
+          if (_selectedScheme != 'All Schemes') 'Scheme': _selectedScheme,
           if (_selectedMgmtType != 'All Management Types') 'Management': _selectedMgmtType,
           if (_selectedGender != 'All Genders') 'Gender': _selectedGender,
           if (_selectedCaste != 'All Castes') 'Caste': _selectedCaste,

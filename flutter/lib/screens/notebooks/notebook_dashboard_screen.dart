@@ -218,8 +218,8 @@ class _NotebookDashboardScreenState extends State<NotebookDashboardScreen> {
         final itemsRes = await db.rawQuery('''
           SELECT ni.id, ni.code, ni.name, ni.type, ni.ruling_type, ni.page_count, ni.rate,
                  cl.name as class_name,
-                 COALESCE(SUM(nd.target_quantity), 0) as target_qty,
-                 COALESCE(SUM(nd.old_stock_quantity), 0) as old_stock_qty,
+                 COALESCE(SUM(nd.sc_beneficiaries + nd.oebc_beneficiaries), 0) as target_qty,
+                 COALESCE(SUM(nd.old_stock), 0) as old_stock_qty,
                  COALESCE(SUM(nd.distributed_quantity), 0) as dist_qty
           FROM notebook_items ni
           JOIN class_levels cl ON ni.class_level_id = cl.id

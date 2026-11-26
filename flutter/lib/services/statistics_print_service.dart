@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:excel/excel.dart' hide Border;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import '../core/app_snackbar.dart';
 import '../core/app_theme.dart';
 import 'excel_service.dart';
 
@@ -510,17 +510,10 @@ class StatisticsPrintService {
       await file.writeAsString(csvContent);
 
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Statistics CSV exported:\n$filePath'),
-            backgroundColor: AppTheme.successGreen,
-            duration: const Duration(seconds: 5),
-            action: SnackBarAction(
-              label: 'OPEN FILE',
-              textColor: Colors.white,
-              onPressed: () => ExcelService.openFileWithSystemDefault(filePath),
-            ),
-          ),
+        AppSnackBar.showFileSaved(
+          context,
+          title: 'Statistics CSV exported:',
+          filePath: filePath,
         );
       }
 
@@ -657,17 +650,10 @@ class StatisticsPrintService {
       await file.writeAsBytes(bytes);
 
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Statistics Excel exported successfully:\n$savePath'),
-            backgroundColor: AppTheme.successGreen,
-            duration: const Duration(seconds: 5),
-            action: SnackBarAction(
-              label: 'OPEN FILE',
-              textColor: Colors.white,
-              onPressed: () => ExcelService.openFileWithSystemDefault(savePath!),
-            ),
-          ),
+        AppSnackBar.showFileSaved(
+          context,
+          title: 'Statistics Excel exported successfully:',
+          filePath: savePath,
         );
       }
 
@@ -720,17 +706,10 @@ class StatisticsPrintService {
       await file.writeAsBytes(imageBytes);
 
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Visual graph image saved successfully:\n$savePath'),
-            backgroundColor: AppTheme.successGreen,
-            duration: const Duration(seconds: 5),
-            action: SnackBarAction(
-              label: 'OPEN IMAGE',
-              textColor: Colors.white,
-              onPressed: () => ExcelService.openFileWithSystemDefault(savePath!),
-            ),
-          ),
+        AppSnackBar.showFileSaved(
+          context,
+          title: 'Visual graph image saved successfully:',
+          filePath: savePath,
         );
       }
       return savePath;
@@ -877,17 +856,10 @@ class StatisticsPrintService {
       await file.writeAsBytes(bytes);
 
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Consolidated graphs exported to Excel:\n$savePath'),
-            backgroundColor: AppTheme.successGreen,
-            duration: const Duration(seconds: 5),
-            action: SnackBarAction(
-              label: 'OPEN FILE',
-              textColor: Colors.white,
-              onPressed: () => ExcelService.openFileWithSystemDefault(savePath!),
-            ),
-          ),
+        AppSnackBar.showFileSaved(
+          context,
+          title: 'Consolidated graphs exported to Excel:',
+          filePath: savePath,
         );
       }
       return savePath;

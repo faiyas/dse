@@ -23,10 +23,10 @@ class _RegionCountEntry {
     String c11Acc = '',
     String c12 = '',
     String c12Acc = '',
-  })  : class11Controller = TextEditingController(text: c11),
-        class11AccController = TextEditingController(text: c11Acc),
-        class12Controller = TextEditingController(text: c12),
-        class12AccController = TextEditingController(text: c12Acc);
+  }) : class11Controller = TextEditingController(text: c11),
+       class11AccController = TextEditingController(text: c11Acc),
+       class12Controller = TextEditingController(text: c12),
+       class12AccController = TextEditingController(text: c12Acc);
 }
 
 class NcertCatalogScreen extends StatefulWidget {
@@ -62,20 +62,40 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
     try {
-      final books = await _repo.getTextbooks(
-        syllabusFilter: 'NCERT',
-      );
+      final books = await _repo.getTextbooks(syllabusFilter: 'NCERT');
       final cls = await _studentRepo.getClassLevels();
-      final subs = await _masterRepo.getOptionValues('Subject', activeOnly: true);
-      final meds = await _masterRepo.getOptionValues('Medium', activeOnly: true);
+      final subs = await _masterRepo.getOptionValues(
+        'Subject',
+        activeOnly: true,
+      );
+      final meds = await _masterRepo.getOptionValues(
+        'Medium',
+        activeOnly: true,
+      );
 
       setState(() {
         _books = books;
         _classLevels = cls;
         _subjects = subs.isNotEmpty
             ? subs
-            : ['Mathematics', 'Science', 'Social Science', 'English', 'Tamil', 'Hindi', 'Physics', 'Chemistry', 'Biology', 'Accountancy', 'Economics', 'Commerce', 'Computer Science'];
-        _mediums = meds.isNotEmpty ? meds : ['English', 'Tamil', 'Hindi', 'French'];
+            : [
+                'Mathematics',
+                'Science',
+                'Social Science',
+                'English',
+                'Tamil',
+                'Hindi',
+                'Physics',
+                'Chemistry',
+                'Biology',
+                'Accountancy',
+                'Economics',
+                'Commerce',
+                'Computer Science',
+              ];
+        _mediums = meds.isNotEmpty
+            ? meds
+            : ['English', 'Tamil', 'Hindi', 'French'];
         _isLoading = false;
       });
     } catch (e) {
@@ -87,7 +107,8 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
     return _books.where((b) {
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
-        final match = b.name.toLowerCase().contains(q) ||
+        final match =
+            b.name.toLowerCase().contains(q) ||
             b.code.toLowerCase().contains(q) ||
             b.subject.toLowerCase().contains(q);
         if (!match) return false;
@@ -97,7 +118,8 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
             .split(',')
             .map((c) => c.trim().toLowerCase())
             .toList();
-        final match = cTokens.contains(_classFilter.toLowerCase()) ||
+        final match =
+            cTokens.contains(_classFilter.toLowerCase()) ||
             b.className.toLowerCase() == _classFilter.toLowerCase();
         if (!match) return false;
       }
@@ -121,13 +143,42 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
       text: existing?.applicableClasses ?? existing?.className ?? 'Class 1',
     );
 
-    String? subject = existing?.subject ??
-        (_subjects.isNotEmpty ? _subjects.first : 'General');
-    String? medium = existing?.medium ??
-        (_mediums.isNotEmpty ? _mediums.first : 'English');
-    bool isElective = existing?.isElective ??
+    final existingSubject = existing?.subject?.trim();
+    String? subject;
+    if (existingSubject != null && existingSubject.isNotEmpty) {
+      final match = _subjects
+          .where((s) => s.toLowerCase() == existingSubject.toLowerCase())
+          .firstOrNull;
+      if (match != null) {
+        subject = match;
+      } else {
+        _subjects.add(existingSubject);
+        subject = existingSubject;
+      }
+    } else {
+      subject = _subjects.isNotEmpty ? _subjects.first : 'General';
+    }
+
+    final existingMedium = existing?.medium?.trim();
+    String? medium;
+    if (existingMedium != null && existingMedium.isNotEmpty) {
+      final match = _mediums
+          .where((m) => m.toLowerCase() == existingMedium.toLowerCase())
+          .firstOrNull;
+      if (match != null) {
+        medium = match;
+      } else {
+        _mediums.add(existingMedium);
+        medium = existingMedium;
+      }
+    } else {
+      medium = _mediums.isNotEmpty ? _mediums.first : 'English';
+    }
+    bool isElective =
+        existing?.isElective ??
         (applicableClassesController.text.contains('11') ||
             applicableClassesController.text.contains('12'));
+    bool isVocational = existing?.isVocational ?? false;
 
     const allAvailableRegions = ['Puducherry', 'Karaikal', 'Mahe', 'Yanam'];
     final List<_RegionCountEntry> regionEntries = [];
@@ -142,16 +193,23 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
         final c11Acc = counts['class_11_acc'] ?? 0;
         final c12 = counts['class_12'] ?? 0;
         final c12Acc = counts['class_12_acc'] ?? 0;
-        regionEntries.add(_RegionCountEntry(
-          region: regName,
-          c11: c11 > 0 ? '$c11' : '',
-          c11Acc: c11Acc > 0 ? '$c11Acc' : '',
-          c12: c12 > 0 ? '$c12' : '',
-          c12Acc: c12Acc > 0 ? '$c12Acc' : '',
-        ));
+        regionEntries.add(
+          _RegionCountEntry(
+            region: regName,
+            c11: c11 > 0 ? '$c11' : '',
+            c11Acc: c11Acc > 0 ? '$c11Acc' : '',
+            c12: c12 > 0 ? '$c12' : '',
+            c12Acc: c12Acc > 0 ? '$c12Acc' : '',
+          ),
+        );
       });
-    } else if (isElective && ((existing?.class11Count ?? 0) > 0 || (existing?.class11AccCount ?? 0) > 0 || (existing?.class12Count ?? 0) > 0 || (existing?.class12AccCount ?? 0) > 0)) {
-      final reg = (existing?.electiveRegions != null &&
+    } else if (isElective &&
+        ((existing?.class11Count ?? 0) > 0 ||
+            (existing?.class11AccCount ?? 0) > 0 ||
+            (existing?.class12Count ?? 0) > 0 ||
+            (existing?.class12AccCount ?? 0) > 0)) {
+      final reg =
+          (existing?.electiveRegions != null &&
               existing!.electiveRegions != 'All Regions' &&
               existing.electiveRegions.isNotEmpty)
           ? existing.electiveRegions.split(',').first.trim()
@@ -160,13 +218,15 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
       final c11Acc = existing?.class11AccCount ?? 0;
       final c12 = existing?.class12Count ?? 0;
       final c12Acc = existing?.class12AccCount ?? 0;
-      regionEntries.add(_RegionCountEntry(
-        region: reg,
-        c11: c11 > 0 ? '$c11' : '',
-        c11Acc: c11Acc > 0 ? '$c11Acc' : '',
-        c12: c12 > 0 ? '$c12' : '',
-        c12Acc: c12Acc > 0 ? '$c12Acc' : '',
-      ));
+      regionEntries.add(
+        _RegionCountEntry(
+          region: reg,
+          c11: c11 > 0 ? '$c11' : '',
+          c11Acc: c11Acc > 0 ? '$c11Acc' : '',
+          c12: c12 > 0 ? '$c12' : '',
+          c12Acc: c12Acc > 0 ? '$c12Acc' : '',
+        ),
+      );
     }
     if (isElective && regionEntries.isEmpty) {
       regionEntries.add(_RegionCountEntry(region: 'Puducherry'));
@@ -206,7 +266,8 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                     TextField(
                       controller: applicableClassesController,
                       decoration: const InputDecoration(
-                        labelText: 'Applicable Classes (e.g. Class 1, Class 2 or Class 6)',
+                        labelText:
+                            'Applicable Classes (e.g. Class 1, Class 2 or Class 6)',
                         helperText: 'Comma-separated for multi-class books',
                         prefixIcon: Icon(Icons.school, size: 16),
                       ),
@@ -218,22 +279,36 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: subject,
-                          decoration: const InputDecoration(labelText: 'Subject*'),
+                          decoration: const InputDecoration(
+                            labelText: 'Subject*',
+                          ),
                           items: _subjects
-                              .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                              .toSet()
+                              .map(
+                                (s) =>
+                                    DropdownMenuItem(value: s, child: Text(s)),
+                              )
                               .toList(),
-                          onChanged: (val) => setDialogState(() => subject = val),
+                          onChanged: (val) =>
+                              setDialogState(() => subject = val),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: medium,
-                          decoration: const InputDecoration(labelText: 'Medium*'),
+                          decoration: const InputDecoration(
+                            labelText: 'Medium*',
+                          ),
                           items: _mediums
-                              .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                              .toSet()
+                              .map(
+                                (m) =>
+                                    DropdownMenuItem(value: m, child: Text(m)),
+                              )
                               .toList(),
-                          onChanged: (val) => setDialogState(() => medium = val),
+                          onChanged: (val) =>
+                              setDialogState(() => medium = val),
                         ),
                       ),
                     ],
@@ -241,7 +316,9 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: rateController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: 'Unit Rate (₹)*',
                       prefixIcon: Icon(Icons.currency_rupee, size: 16),
@@ -252,7 +329,10 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                     value: isElective,
                     title: const Text(
                       'Higher Secondary Stream Specific Book (Class 11 / 12)',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     subtitle: const Text(
                       'Enables dedicated regional student counts for Class 11, Class 11 (Acc), Class 12, and Class 12 (Acc)',
@@ -264,9 +344,12 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                       setDialogState(() {
                         isElective = val ?? false;
                         if (isElective) {
-                          applicableClassesController.text = 'Class 11, Class 11 (Acc), Class 12, Class 12 (Acc)';
+                          applicableClassesController.text =
+                              'Class 11, Class 11 (Acc), Class 12, Class 12 (Acc)';
                           if (regionEntries.isEmpty) {
-                            regionEntries.add(_RegionCountEntry(region: 'Puducherry'));
+                            regionEntries.add(
+                              _RegionCountEntry(region: 'Puducherry'),
+                            );
                           }
                         }
                       });
@@ -286,30 +369,52 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                         children: [
                           Row(
                             children: [
-                              const Icon(Icons.location_on, size: 16, color: Colors.indigo),
+                              const Icon(
+                                Icons.location_on,
+                                size: 16,
+                                color: Colors.indigo,
+                              ),
                               const SizedBox(width: 6),
                               const Text(
                                 'Stream Enrolled Student Counts per Region',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.indigo),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.indigo,
+                                ),
                               ),
                               const Spacer(),
                               if (regionEntries.length < 4)
                                 OutlinedButton.icon(
                                   onPressed: () {
-                                    final usedRegions = regionEntries.map((e) => e.region).toSet();
-                                    final nextRegion = allAvailableRegions.firstWhere(
-                                      (r) => !usedRegions.contains(r),
-                                      orElse: () => 'Puducherry',
-                                    );
+                                    final usedRegions = regionEntries
+                                        .map((e) => e.region)
+                                        .toSet();
+                                    final nextRegion = allAvailableRegions
+                                        .firstWhere(
+                                          (r) => !usedRegions.contains(r),
+                                          orElse: () => 'Puducherry',
+                                        );
                                     setDialogState(() {
-                                      regionEntries.add(_RegionCountEntry(region: nextRegion));
+                                      regionEntries.add(
+                                        _RegionCountEntry(region: nextRegion),
+                                      );
                                     });
                                   },
                                   icon: const Icon(Icons.add, size: 14),
-                                  label: const Text('Add Region', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                  label: const Text(
+                                    'Add Region',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                                   style: OutlinedButton.styleFrom(
                                     visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
                                   ),
                                 ),
                             ],
@@ -320,7 +425,11 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                               padding: EdgeInsets.symmetric(vertical: 8),
                               child: Text(
                                 'No regions added yet. Click "+ Add Region" to configure stream counts.',
-                                style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppTheme.textMuted),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontStyle: FontStyle.italic,
+                                  color: AppTheme.textMuted,
+                                ),
                               ),
                             )
                           else
@@ -333,7 +442,9 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: Colors.grey.shade300),
+                                  border: Border.all(
+                                    color: Colors.grey.shade300,
+                                  ),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -342,41 +453,68 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                                       children: [
                                         SizedBox(
                                           width: 150,
-                                          child: DropdownButtonFormField<String>(
-                                            isExpanded: true,
-                                            value: allAvailableRegions.contains(item.region)
-                                                ? item.region
-                                                : 'Puducherry',
-                                            decoration: const InputDecoration(
-                                              labelText: 'Region',
-                                              isDense: true,
-                                              contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                                            ),
-                                            items: allAvailableRegions.map((r) {
-                                              final isAlreadyUsed = regionEntries
-                                                  .any((e) => e != item && e.region == r);
-                                              return DropdownMenuItem(
-                                                value: r,
-                                                enabled: !isAlreadyUsed,
-                                                child: Text(
+                                          child:
+                                              DropdownButtonFormField<String>(
+                                                isExpanded: true,
+                                                value: allAvailableRegions
+                                                    .firstWhere(
+                                                      (ar) =>
+                                                          ar.toLowerCase() ==
+                                                          item.region
+                                                              .trim()
+                                                              .toLowerCase(),
+                                                      orElse: () =>
+                                                          'Puducherry',
+                                                    ),
+                                                decoration:
+                                                    const InputDecoration(
+                                                      labelText: 'Region',
+                                                      isDense: true,
+                                                      contentPadding:
+                                                          EdgeInsets.symmetric(
+                                                            horizontal: 8,
+                                                            vertical: 8,
+                                                          ),
+                                                    ),
+                                                items: allAvailableRegions.map((
                                                   r,
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    color: isAlreadyUsed ? Colors.grey : Colors.black87,
-                                                  ),
-                                                ),
-                                              );
-                                            }).toList(),
-                                            onChanged: (val) {
-                                              if (val != null) {
-                                                setDialogState(() => item.region = val);
-                                              }
-                                            },
-                                          ),
+                                                ) {
+                                                  final isAlreadyUsed =
+                                                      regionEntries.any(
+                                                        (e) =>
+                                                            e != item &&
+                                                            e.region == r,
+                                                      );
+                                                  return DropdownMenuItem(
+                                                    value: r,
+                                                    enabled: !isAlreadyUsed,
+                                                    child: Text(
+                                                      r,
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        color: isAlreadyUsed
+                                                            ? Colors.grey
+                                                            : Colors.black87,
+                                                      ),
+                                                    ),
+                                                  );
+                                                }).toList(),
+                                                onChanged: (val) {
+                                                  if (val != null) {
+                                                    setDialogState(
+                                                      () => item.region = val,
+                                                    );
+                                                  }
+                                                },
+                                              ),
                                         ),
                                         const Spacer(),
                                         IconButton(
-                                          icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                            size: 18,
+                                            color: Colors.redAccent,
+                                          ),
                                           tooltip: 'Remove ${item.region}',
                                           onPressed: () {
                                             setDialogState(() {
@@ -397,20 +535,29 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                                               labelText: 'Class 11 (XI)',
                                               hintText: '0',
                                               isDense: true,
-                                              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 8,
+                                                  ),
                                             ),
                                           ),
                                         ),
                                         const SizedBox(width: 6),
                                         Expanded(
                                           child: TextField(
-                                            controller: item.class11AccController,
+                                            controller:
+                                                item.class11AccController,
                                             keyboardType: TextInputType.number,
                                             decoration: const InputDecoration(
                                               labelText: 'XI (Acc)',
                                               hintText: '0',
                                               isDense: true,
-                                              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 8,
+                                                  ),
                                             ),
                                           ),
                                         ),
@@ -423,20 +570,29 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                                               labelText: 'Class 12 (XII)',
                                               hintText: '0',
                                               isDense: true,
-                                              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 8,
+                                                  ),
                                             ),
                                           ),
                                         ),
                                         const SizedBox(width: 6),
                                         Expanded(
                                           child: TextField(
-                                            controller: item.class12AccController,
+                                            controller:
+                                                item.class12AccController,
                                             keyboardType: TextInputType.number,
                                             decoration: const InputDecoration(
                                               labelText: 'XII (Acc)',
                                               hintText: '0',
                                               isDense: true,
-                                              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 8,
+                                                  ),
                                             ),
                                           ),
                                         ),
@@ -450,6 +606,26 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 6),
+                  CheckboxListTile(
+                    value: isVocational,
+                    title: const Text(
+                      'Vocational / Skill Education Subject (Add-on Elective)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Marks this textbook as an elective vocational trade (e.g. IT, Physical Activity Trainer, Beauty & Wellness). Automatically tracked for Vocational indents and annexures.',
+                      style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                    ),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    onChanged: (val) {
+                      setDialogState(() => isVocational = val ?? false);
+                    },
+                  ),
                 ],
               ),
             ),
@@ -465,7 +641,9 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                 final code = codeController.text.trim().toUpperCase();
                 final rate = double.tryParse(rateController.text.trim());
                 final stock = existing?.totalStock ?? 0;
-                final appClassesStr = isElective ? 'Class 11, Class 11 (Acc), Class 12, Class 12 (Acc)' : applicableClassesController.text.trim();
+                final appClassesStr = isElective
+                    ? 'Class 11, Class 11 (Acc), Class 12, Class 12 (Acc)'
+                    : applicableClassesController.text.trim();
 
                 Map<String, Map<String, int>> electiveRegionCountsMap = {};
                 int totalC11 = 0;
@@ -476,13 +654,23 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
 
                 if (isElective) {
                   for (var item in regionEntries) {
-                    final c11 = int.tryParse(item.class11Controller.text.trim()) ?? 0;
-                    final c11Acc = int.tryParse(item.class11AccController.text.trim()) ?? 0;
-                    final c12 = int.tryParse(item.class12Controller.text.trim()) ?? 0;
-                    final c12Acc = int.tryParse(item.class12AccController.text.trim()) ?? 0;
+                    final c11 =
+                        int.tryParse(item.class11Controller.text.trim()) ?? 0;
+                    final c11Acc =
+                        int.tryParse(item.class11AccController.text.trim()) ??
+                        0;
+                    final c12 =
+                        int.tryParse(item.class12Controller.text.trim()) ?? 0;
+                    final c12Acc =
+                        int.tryParse(item.class12AccController.text.trim()) ??
+                        0;
                     if (c11 < 0 || c11Acc < 0 || c12 < 0 || c12Acc < 0) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Regional student counts must be non-negative integers.')),
+                        const SnackBar(
+                          content: Text(
+                            'Regional student counts must be non-negative integers.',
+                          ),
+                        ),
                       );
                       return;
                     }
@@ -501,10 +689,12 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                     }
                   }
                 }
-                final electiveRegionCountsJson = isElective && electiveRegionCountsMap.isNotEmpty
+                final electiveRegionCountsJson =
+                    isElective && electiveRegionCountsMap.isNotEmpty
                     ? jsonEncode(electiveRegionCountsMap)
                     : null;
-                final electiveRegionsStr = isElective && activeRegions.isNotEmpty
+                final electiveRegionsStr =
+                    isElective && activeRegions.isNotEmpty
                     ? activeRegions.join(', ')
                     : 'All Regions';
 
@@ -516,7 +706,12 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
 
                 final List<int> matchedClassIds = [];
                 for (var rcn in rawClassNames) {
-                  final match = _classLevels.where((cl) => cl.name.trim().toLowerCase() == rcn).firstOrNull;
+                  final normRcn = rcn.replaceAll(' ', '');
+                  final match = _classLevels
+                      .where((cl) =>
+                          cl.name.trim().toLowerCase() == rcn ||
+                          cl.name.replaceAll(' ', '').toLowerCase() == normRcn)
+                      .firstOrNull;
                   if (match != null && !matchedClassIds.contains(match.id)) {
                     matchedClassIds.add(match.id);
                   }
@@ -539,8 +734,12 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                       totalStock: stock,
                       bookType: 'GENERAL',
                       crossSyllabusAllowed: false,
-                      applicableClasses: appClassesStr.isNotEmpty ? appClassesStr : null,
-                      classLevelIds: matchedClassIds.isNotEmpty ? matchedClassIds : [primaryClassId],
+                      applicableClasses: appClassesStr.isNotEmpty
+                          ? appClassesStr
+                          : null,
+                      classLevelIds: matchedClassIds.isNotEmpty
+                          ? matchedClassIds
+                          : [primaryClassId],
                       isElective: isElective,
                       class11Count: totalC11,
                       class11AccCount: totalC11Acc,
@@ -548,6 +747,7 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                       class12AccCount: totalC12Acc,
                       electiveRegions: electiveRegionsStr,
                       electiveRegionCounts: electiveRegionCountsJson,
+                      isVocational: isVocational,
                     );
                   } else {
                     await _repo.updateTextbook(
@@ -562,8 +762,12 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                       totalStock: stock,
                       bookType: existing.bookType,
                       crossSyllabusAllowed: existing.crossSyllabusAllowed,
-                      applicableClasses: appClassesStr.isNotEmpty ? appClassesStr : null,
-                      classLevelIds: matchedClassIds.isNotEmpty ? matchedClassIds : [primaryClassId],
+                      applicableClasses: appClassesStr.isNotEmpty
+                          ? appClassesStr
+                          : null,
+                      classLevelIds: matchedClassIds.isNotEmpty
+                          ? matchedClassIds
+                          : [primaryClassId],
                       isElective: isElective,
                       class11Count: totalC11,
                       class11AccCount: totalC11Acc,
@@ -571,6 +775,7 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                       class12AccCount: totalC12Acc,
                       electiveRegions: electiveRegionsStr,
                       electiveRegionCounts: electiveRegionCountsJson,
+                      isVocational: isVocational,
                     );
                   }
                   Navigator.pop(ctx);
@@ -578,7 +783,9 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text('Please fill all required fields correctly.'),
+                      content: Text(
+                        'Please fill all required fields correctly.',
+                      ),
                     ),
                   );
                 }
@@ -659,13 +866,13 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
             const SizedBox(height: 12),
             ExcelActionToolbar(
               title: 'NCERT Catalog Excel Operations',
-              onGenerateTemplate: () =>
-                  _excelService.generateTextbooksTemplate(syllabusFilter: 'NCERT'),
-              onImportExcel: (path) =>
-                  _excelService.importTextbooksFromExcel(path),
-              onExportData: () => _excelService.exportTextbooksToExcel(
+              onGenerateTemplate: () => _excelService.generateTextbooksTemplate(
                 syllabusFilter: 'NCERT',
               ),
+              onImportExcel: (path) =>
+                  _excelService.importTextbooksFromExcel(path),
+              onExportData: () =>
+                  _excelService.exportTextbooksToExcel(syllabusFilter: 'NCERT'),
               onRefresh: _loadData,
             ),
             Expanded(
@@ -685,7 +892,11 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
-                        value: (['All Classes', ..._classLevels.map((c) => c.name)].contains(_classFilter))
+                        value:
+                            ([
+                              'All Classes',
+                              ..._classLevels.map((c) => c.name),
+                            ].contains(_classFilter))
                             ? _classFilter
                             : 'All Classes',
                         style: const TextStyle(
@@ -720,7 +931,11 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
-                        value: (['All Subjects', ..._subjects].contains(_subjectFilter))
+                        value:
+                            ([
+                              'All Subjects',
+                              ..._subjects,
+                            ].contains(_subjectFilter))
                             ? _subjectFilter
                             : 'All Subjects',
                         style: const TextStyle(
@@ -732,7 +947,7 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                             value: 'All Subjects',
                             child: Text('All Subjects'),
                           ),
-                          ..._subjects.map(
+                          ..._subjects.toSet().map(
                             (s) => DropdownMenuItem(value: s, child: Text(s)),
                           ),
                         ],
@@ -752,7 +967,11 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
-                        value: (['All Mediums', ..._mediums].contains(_mediumFilter))
+                        value:
+                            ([
+                              'All Mediums',
+                              ..._mediums,
+                            ].contains(_mediumFilter))
                             ? _mediumFilter
                             : 'All Mediums',
                         style: const TextStyle(
@@ -764,7 +983,7 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                             value: 'All Mediums',
                             child: Text('All Mediums'),
                           ),
-                          ..._mediums.map(
+                          ..._mediums.toSet().map(
                             (m) => DropdownMenuItem(value: m, child: Text(m)),
                           ),
                         ],
@@ -777,7 +996,9 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                 ],
                 itemType: 'NCERT Book',
                 onBulkDelete: (items) async {
-                  await _repo.bulkDeleteTextbooks(items.map((i) => i.id).toList());
+                  await _repo.bulkDeleteTextbooks(
+                    items.map((i) => i.id).toList(),
+                  );
                   await _loadData();
                 },
                 headerAction: ElevatedButton.icon(
@@ -812,13 +1033,44 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(
-                          b.name,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        Row(
+                          children: [
+                            Text(
+                              b.name,
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            if (b.isVocational) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.purple.shade100,
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(
+                                    color: Colors.purple.shade700,
+                                  ),
+                                ),
+                                child: Text(
+                                  'VOCATIONAL',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.purple.shade900,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                         Text(
                           '${b.subject} • ${b.medium} Medium',
-                          style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.textMuted,
+                          ),
                         ),
                       ],
                     ),
@@ -828,7 +1080,10 @@ class _NcertCatalogScreenState extends State<NcertCatalogScreen> {
                     builder: (b) => Chip(
                       label: Text(
                         b.applicableClasses ?? b.className,
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       backgroundColor: Colors.indigo.withValues(alpha: 0.08),
                     ),

@@ -244,9 +244,9 @@ class SchoolRepository {
             'ncert_classes': ncertClasses,
             'samacheer_enabled': samacheerEnabled ? 1 : 0,
             'samacheer_classes': samacheerClasses,
-            'cursive_notebook_enabled': cursiveNotebookEnabled ? 1 : 0,
+            'cursive_notebook_enabled': cEnabled ? 1 : 0,
             'cursive_notebook_classes': cursiveNotebookClasses,
-            'exercise_notebook_enabled': exerciseNotebookEnabled ? 1 : 0,
+            'exercise_notebook_enabled': eEnabled ? 1 : 0,
             'exercise_notebook_classes': exerciseNotebookClasses,
           },
           where: 'school_id = ?',
@@ -261,9 +261,9 @@ class SchoolRepository {
           'ncert_classes': ncertClasses,
           'samacheer_enabled': samacheerEnabled ? 1 : 0,
           'samacheer_classes': samacheerClasses,
-          'cursive_notebook_enabled': cursiveNotebookEnabled ? 1 : 0,
+          'cursive_notebook_enabled': cEnabled ? 1 : 0,
           'cursive_notebook_classes': cursiveNotebookClasses,
-          'exercise_notebook_enabled': exerciseNotebookEnabled ? 1 : 0,
+          'exercise_notebook_enabled': eEnabled ? 1 : 0,
           'exercise_notebook_classes': exerciseNotebookClasses,
         });
       }

@@ -6,17 +6,19 @@ import '../database/database_helper.dart';
 import '../repositories/actual_textbook_repository.dart';
 import '../repositories/actual_uniform_repository.dart';
 import '../repositories/actual_notebook_repository.dart';
+import 'actual_budget_service.dart';
 import 'actual_stock_service.dart';
 import 'comparison_service.dart';
 
 class ActualReportService {
   final ActualStockService _stockService = ActualStockService();
   final ComparisonService _comparisonService = ComparisonService();
+  final ActualBudgetService _budgetService = ActualBudgetService();
   final ActualTextbookRepository _actTbRepo = ActualTextbookRepository();
   final ActualUniformRepository _actUniformRepo = ActualUniformRepository();
   final ActualNotebookRepository _actNotebookRepo = ActualNotebookRepository();
 
-  /// Generic Excel Template Generator
+  /// Generic Excel Template Generator strictly populated with all DB active items
   Future<String> generateTemplate({
     required String title,
     required List<String> headers,
@@ -31,6 +33,79 @@ class ActualReportService {
           TextCellValue(headers[i]);
     }
 
+    try {
+      final db = await DatabaseHelper.instance.database;
+      final schools = await db.query('schools', where: 'status = ?', whereArgs: ['Active'], orderBy: 'name ASC');
+      int rowIdx = 1;
+
+      if (title.contains('Uniform')) {
+        final items = await db.query('uniform_items', orderBy: 'id ASC');
+        // Fetch tailoring rates per uniform item from tailoring_costs SQLite table
+        final tcRows = await db.rawQuery('''
+          SELECT uniform_item_id, AVG(cost) as avg_cost
+          FROM tailoring_costs
+          GROUP BY uniform_item_id
+        ''');
+        final Map<int, double> tailoringMap = {
+          for (var r in tcRows)
+            if (r['uniform_item_id'] != null) (r['uniform_item_id'] as int): (r['avg_cost'] as num? ?? 0.0).toDouble()
+        };
+
+        for (var s in schools) {
+          final udise = (s['udise_code'] as String? ?? '').trim();
+          for (var item in items) {
+            final itemId = item['id'] as int;
+            final code = (item['code'] as String? ?? '').trim();
+            final rate = (item['rate_per_meter'] as num?)?.toDouble() ?? 0.0;
+            final tailoringRate = tailoringMap[itemId] ?? 0.0;
+
+            sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIdx)).value = TextCellValue(udise);
+            sheet.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: rowIdx)).value = TextCellValue(code);
+            for (int c = 2; c < headers.length - 2; c++) {
+              sheet.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: rowIdx)).value = IntCellValue(0);
+            }
+            sheet.cell(CellIndex.indexByColumnRow(columnIndex: headers.length - 2, rowIndex: rowIdx)).value = DoubleCellValue(rate);
+            sheet.cell(CellIndex.indexByColumnRow(columnIndex: headers.length - 1, rowIndex: rowIdx)).value = DoubleCellValue(tailoringRate);
+            rowIdx++;
+          }
+        }
+      } else if (title.contains('Textbook') || title.contains('Samacheer') || title.contains('NCERT')) {
+        final isNcert = title.contains('NCERT');
+        final syllabus = isNcert ? 'NCERT' : 'Samacheer';
+        final books = await db.query('textbooks', where: 'syllabus = ?', whereArgs: [syllabus], orderBy: 'id ASC');
+        for (var s in schools) {
+          final udise = (s['udise_code'] as String? ?? '').trim();
+          for (var b in books) {
+            final code = (b['code'] as String? ?? '').trim();
+            final rate = (b['rate'] as num?)?.toDouble() ?? 0.0;
+            sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIdx)).value = TextCellValue(udise);
+            sheet.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: rowIdx)).value = TextCellValue(code);
+            for (int c = 2; c < headers.length - 1; c++) {
+              sheet.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: rowIdx)).value = IntCellValue(0);
+            }
+            sheet.cell(CellIndex.indexByColumnRow(columnIndex: headers.length - 1, rowIndex: rowIdx)).value = DoubleCellValue(rate);
+            rowIdx++;
+          }
+        }
+      } else if (title.contains('Notebook')) {
+        final items = await db.query('notebook_items', orderBy: 'id ASC');
+        for (var s in schools) {
+          final udise = (s['udise_code'] as String? ?? '').trim();
+          for (var item in items) {
+            final code = (item['code'] as String? ?? '').trim();
+            final rate = (item['price'] as num?)?.toDouble() ?? 0.0;
+            sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIdx)).value = TextCellValue(udise);
+            sheet.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: rowIdx)).value = TextCellValue(code);
+            for (int c = 2; c < headers.length - 1; c++) {
+              sheet.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: rowIdx)).value = IntCellValue(0);
+            }
+            sheet.cell(CellIndex.indexByColumnRow(columnIndex: headers.length - 1, rowIndex: rowIdx)).value = DoubleCellValue(rate);
+            rowIdx++;
+          }
+        }
+      }
+    } catch (_) {}
+
     final dir = await getApplicationDocumentsDirectory();
     final outDir = Directory(p.join(dir.path, 'DSEProcurement', 'Templates'));
     if (!await outDir.exists()) {
@@ -44,8 +119,8 @@ class ActualReportService {
     return file.path;
   }
 
-  /// Generates demo template pre-populated with active schools and class levels
-  Future<String> generateStudentCensusTemplate() async {
+  /// Generates template pre-populated with active schools and class levels from DB
+  Future<String> generateStudentCensusTemplate({int? academicYearId}) async {
     final excel = Excel.createExcel();
     final sheetName = 'Actual_Student_Census';
     final Sheet sheet = excel[sheetName];
@@ -67,6 +142,133 @@ class ActualReportService {
       sheet.cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0)).value =
           TextCellValue(headers[i]);
     }
+
+    try {
+      final db = await DatabaseHelper.instance.database;
+      final schools = await db.query('schools', where: 'status = ?', whereArgs: ['Active'], orderBy: 'name ASC');
+      final classLevels = await db.query('class_levels', orderBy: 'display_order ASC');
+
+      int? targetAyId = academicYearId;
+      if (targetAyId == null) {
+        final activeAy = await db.query('academic_years', where: 'is_active = 1', limit: 1);
+        if (activeAy.isNotEmpty) {
+          targetAyId = activeAy.first['id'] as int;
+        }
+      }
+
+      final Map<String, Map<String, int>> existingCounts = {};
+      if (targetAyId != null) {
+        // Look up actual student counts first
+        final countsRes = await db.rawQuery('''
+          SELECT asc_tbl.school_id, asc_tbl.class_level_id, asc_tbl.id as asc_id,
+                 asc_tbl.boys_count, asc_tbl.girls_count
+          FROM actual_student_counts asc_tbl
+          WHERE asc_tbl.academic_year_id = ?
+        ''', [targetAyId]);
+
+        for (var cr in countsRes) {
+          final sId = cr['school_id'] as int;
+          final clId = cr['class_level_id'] as int;
+          final ascId = cr['asc_id'] as int;
+
+          final casteRes = await db.rawQuery('''
+            SELECT cc.code, acsc.boys_count, acsc.girls_count
+            FROM actual_caste_student_counts acsc
+            JOIN caste_categories cc ON acsc.caste_category_id = cc.id
+            WHERE acsc.actual_student_count_id = ?
+          ''', [ascId]);
+
+          int scB = 0, scG = 0, oebcB = 0, oebcG = 0;
+          for (var c in casteRes) {
+            final code = (c['code'] as String? ?? '').toUpperCase();
+            if (code == 'SC') {
+              scB = (c['boys_count'] as num? ?? 0).toInt();
+              scG = (c['girls_count'] as num? ?? 0).toInt();
+            } else if (code == 'OEBC' || code == 'OBC') {
+              oebcB = (c['boys_count'] as num? ?? 0).toInt();
+              oebcG = (c['girls_count'] as num? ?? 0).toInt();
+            }
+          }
+
+          existingCounts['${sId}_$clId'] = {
+            'boys': (cr['boys_count'] as num? ?? 0).toInt(),
+            'girls': (cr['girls_count'] as num? ?? 0).toInt(),
+            'sc_boys': scB,
+            'sc_girls': scG,
+            'oebc_boys': oebcB,
+            'oebc_girls': oebcG,
+          };
+        }
+
+        // If no actual census exists yet, fallback to estimation student counts from DB
+        if (existingCounts.isEmpty) {
+          final estCountsRes = await db.rawQuery('''
+            SELECT sc.school_id, sc.class_level_id, sc.id as sc_id,
+                   sc.boys_count, sc.girls_count
+            FROM student_counts sc
+            WHERE sc.academic_year_id = ?
+          ''', [targetAyId]);
+
+          for (var cr in estCountsRes) {
+            final sId = cr['school_id'] as int;
+            final clId = cr['class_level_id'] as int;
+            final scId = cr['sc_id'] as int;
+
+            final casteRes = await db.rawQuery('''
+              SELECT cc.code, csc.boys_count, csc.girls_count
+              FROM caste_student_counts csc
+              JOIN caste_categories cc ON csc.caste_category_id = cc.id
+              WHERE csc.student_count_id = ?
+            ''', [scId]);
+
+            int scB = 0, scG = 0, oebcB = 0, oebcG = 0;
+            for (var c in casteRes) {
+              final code = (c['code'] as String? ?? '').toUpperCase();
+              if (code == 'SC') {
+                scB = (c['boys_count'] as num? ?? 0).toInt();
+                scG = (c['girls_count'] as num? ?? 0).toInt();
+              } else if (code == 'OEBC' || code == 'OBC') {
+                oebcB = (c['boys_count'] as num? ?? 0).toInt();
+                oebcG = (c['girls_count'] as num? ?? 0).toInt();
+              }
+            }
+
+            existingCounts['${sId}_$clId'] = {
+              'boys': (cr['boys_count'] as num? ?? 0).toInt(),
+              'girls': (cr['girls_count'] as num? ?? 0).toInt(),
+              'sc_boys': scB,
+              'sc_girls': scG,
+              'oebc_boys': oebcB,
+              'oebc_girls': oebcG,
+            };
+          }
+        }
+      }
+
+      int rowIdx = 1;
+      for (var s in schools) {
+        final schoolId = s['id'] as int;
+        final udise = (s['udise_code'] as String? ?? '').trim();
+        final name = (s['name'] as String? ?? '').trim();
+
+        for (var cl in classLevels) {
+          final clId = cl['id'] as int;
+          final cName = (cl['name'] as String? ?? '').trim();
+          final countData = existingCounts['${schoolId}_$clId'];
+
+          sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIdx)).value = TextCellValue(udise);
+          sheet.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: rowIdx)).value = TextCellValue(name);
+          sheet.cell(CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: rowIdx)).value = TextCellValue(cName);
+          sheet.cell(CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: rowIdx)).value = IntCellValue(countData?['boys'] ?? 0);
+          sheet.cell(CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: rowIdx)).value = IntCellValue(countData?['girls'] ?? 0);
+          sheet.cell(CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: rowIdx)).value = IntCellValue(countData?['sc_boys'] ?? 0);
+          sheet.cell(CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: rowIdx)).value = IntCellValue(countData?['sc_girls'] ?? 0);
+          sheet.cell(CellIndex.indexByColumnRow(columnIndex: 7, rowIndex: rowIdx)).value = IntCellValue(countData?['oebc_boys'] ?? 0);
+          sheet.cell(CellIndex.indexByColumnRow(columnIndex: 8, rowIndex: rowIdx)).value = IntCellValue(countData?['oebc_girls'] ?? 0);
+          rowIdx++;
+        }
+      }
+    } catch (_) {}
 
     final dir = await getApplicationDocumentsDirectory();
     final outDir = Directory(p.join(dir.path, 'DSEProcurement', 'Templates'));
@@ -486,7 +688,7 @@ class ActualReportService {
     return file.path;
   }
 
-  /// Generates demo template for Actual Budget Sanctions
+  /// Generates template for Actual Budget Sanctions strictly from database records
   Future<String> generateActualBudgetTemplate() async {
     final excel = Excel.createExcel();
     final sheetName = 'Actual_Budget_Template';
@@ -510,27 +712,55 @@ class ActualReportService {
     final db = await DatabaseHelper.instance.database;
     final ayList = await db.query('academic_years', orderBy: 'id DESC');
 
-    if (ayList.isNotEmpty) {
-      for (var ay in ayList) {
-        sheet.appendRow([
-          TextCellValue(ay['name'] as String),
-          DoubleCellValue(15000000.0),
-          DoubleCellValue(5000000.0),
-          DoubleCellValue(8000000.0),
-          DoubleCellValue(12000000.0),
-          DoubleCellValue(3000000.0),
-          DoubleCellValue(4000000.0),
-        ]);
+    for (var ay in ayList) {
+      final ayId = ay['id'] as int;
+      final ayName = (ay['name'] as String? ?? '').trim();
+
+      // Fetch actual budget if already recorded in actual_budgets
+      final bRes = await db.query(
+        'actual_budgets',
+        where: 'academic_year_id = ?',
+        whereArgs: [ayId],
+        limit: 1,
+      );
+
+      double cloth = 0.0, stitching = 0.0, ncertB = 0.0, samB = 0.0, ncertN = 0.0, samN = 0.0;
+
+      if (bRes.isNotEmpty) {
+        final b = bRes.first;
+        cloth = (b['cloth_budget'] as num? ?? 0.0).toDouble();
+        stitching = (b['stitching_budget'] as num? ?? 0.0).toDouble();
+        ncertB = (b['ncert_books'] as num? ?? 0.0).toDouble();
+        samB = (b['samacheer_books'] as num? ?? 0.0).toDouble();
+        ncertN = (b['ncert_notes'] as num? ?? 0.0).toDouble();
+        samN = (b['samacheer_notes'] as num? ?? 0.0).toDouble();
+      } else {
+        // Fallback to estimated global_budgets if exists
+        final gRes = await db.query(
+          'global_budgets',
+          where: 'academic_year_id = ?',
+          whereArgs: [ayId],
+          limit: 1,
+        );
+        if (gRes.isNotEmpty) {
+          final g = gRes.first;
+          cloth = (g['cloth_budget'] as num? ?? 0.0).toDouble();
+          stitching = (g['stitching_budget'] as num? ?? 0.0).toDouble();
+          ncertB = (g['ncert_books_budget'] as num? ?? 0.0).toDouble();
+          samB = (g['samacheer_books_budget'] as num? ?? 0.0).toDouble();
+          ncertN = (g['ncert_notebooks_budget'] as num? ?? 0.0).toDouble();
+          samN = (g['samacheer_notebooks_budget'] as num? ?? 0.0).toDouble();
+        }
       }
-    } else {
+
       sheet.appendRow([
-        TextCellValue('2026-2027'),
-        DoubleCellValue(15000000.0),
-        DoubleCellValue(5000000.0),
-        DoubleCellValue(8000000.0),
-        DoubleCellValue(12000000.0),
-        DoubleCellValue(3000000.0),
-        DoubleCellValue(4000000.0),
+        TextCellValue(ayName),
+        DoubleCellValue(cloth),
+        DoubleCellValue(stitching),
+        DoubleCellValue(ncertB),
+        DoubleCellValue(samB),
+        DoubleCellValue(ncertN),
+        DoubleCellValue(samN),
       ]);
     }
 
@@ -543,7 +773,7 @@ class ActualReportService {
     return file.path;
   }
 
-  /// Exports Actual Budget vs Expenditure to Excel
+  /// Exports Actual Budget vs Expenditure to Excel strictly from database records
   Future<String> exportActualBudgetExcel({
     required int academicYearId,
     required String academicYearName,
@@ -552,6 +782,11 @@ class ActualReportService {
     final sheetName = 'Actual_Budget_Report';
     final Sheet sheet = excel[sheetName];
     excel.setDefaultSheet(sheetName);
+
+    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0)).value =
+        TextCellValue('DIRECTORATE OF SCHOOL EDUCATION - ACTUAL BUDGET VS EXPENDITURE');
+    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 1)).value =
+        TextCellValue('Academic Session: $academicYearName');
 
     final headers = [
       'Scheme / Module Head',
@@ -563,26 +798,35 @@ class ActualReportService {
     ];
 
     for (int i = 0; i < headers.length; i++) {
-      sheet.cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0)).value = TextCellValue(headers[i]);
+      sheet.cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 3)).value = TextCellValue(headers[i]);
     }
 
-    final db = await DatabaseHelper.instance.database;
-    final bRes = await db.query(
-      'actual_budget_allocations',
-      where: 'academic_year_id = ?',
-      whereArgs: [academicYearId],
-    );
+    final summary = await _budgetService.getBudgetSummary(academicYearId);
+    int rowIndex = 4;
 
-    double clothB = 0, stitchB = 0, ncertB = 0, samB = 0, ncertNB = 0, samNB = 0;
-    if (bRes.isNotEmpty) {
-      final b = bRes.first;
-      clothB = (b['cloth_budget'] as num? ?? 0.0).toDouble();
-      stitchB = (b['stitching_budget'] as num? ?? 0.0).toDouble();
-      ncertB = (b['ncert_books'] as num? ?? 0.0).toDouble();
-      samB = (b['samacheer_books'] as num? ?? 0.0).toDouble();
-      ncertNB = (b['ncert_notes'] as num? ?? 0.0).toDouble();
-      samNB = (b['samacheer_notes'] as num? ?? 0.0).toDouble();
+    for (var m in summary.moduleBreakdowns) {
+      sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIndex)).value = TextCellValue(m.moduleName);
+      sheet.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: rowIndex)).value = DoubleCellValue(m.allocatedBudget);
+      sheet.cell(CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: rowIndex)).value = DoubleCellValue(m.actualExpenditure);
+      sheet.cell(CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: rowIndex)).value =
+          DoubleCellValue(m.remaining > 0 ? m.remaining : -m.excess);
+      sheet.cell(CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: rowIndex)).value =
+          TextCellValue('${m.percentageUtilized.toStringAsFixed(1)}%');
+      sheet.cell(CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: rowIndex)).value =
+          TextCellValue(m.isExceeded ? 'EXCEEDED' : 'WITHIN BUDGET');
+      rowIndex++;
     }
+
+    // Total Row
+    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIndex)).value = TextCellValue('TOTAL');
+    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: rowIndex)).value = DoubleCellValue(summary.totalAllocatedBudget);
+    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: rowIndex)).value = DoubleCellValue(summary.totalActualExpenditure);
+    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: rowIndex)).value =
+        DoubleCellValue(summary.remainingBudget > 0 ? summary.remainingBudget : -summary.excessBudget);
+    final totalUtil = summary.totalAllocatedBudget > 0 ? (summary.totalActualExpenditure / summary.totalAllocatedBudget) * 100 : 0.0;
+    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: rowIndex)).value = TextCellValue('${totalUtil.toStringAsFixed(1)}%');
+    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: rowIndex)).value =
+        TextCellValue(summary.isOverallExceeded ? 'EXCEEDED' : 'WITHIN BUDGET');
 
     final dir = await getApplicationDocumentsDirectory();
     final outDir = Directory(p.join(dir.path, 'DSEProcurement', 'Reports'));

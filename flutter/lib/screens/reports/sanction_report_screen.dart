@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../../core/app_snackbar.dart';
 import '../../core/app_theme.dart';
 import '../../models/sanction_report_model.dart';
 import '../../providers/data_mode_provider.dart';
@@ -16,6 +17,7 @@ class SanctionReportScreen extends StatefulWidget {
   final int? initialAcademicYearId;
   final bool initialIsActual;
   final int? initialUniformSetCount;
+  final SanctionSchemeType schemeType;
 
   const SanctionReportScreen({
     super.key,
@@ -23,6 +25,7 @@ class SanctionReportScreen extends StatefulWidget {
     this.initialAcademicYearId,
     this.initialIsActual = true,
     this.initialUniformSetCount,
+    this.schemeType = SanctionSchemeType.uniform,
   });
 
   @override
@@ -53,7 +56,7 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
 
   late int _uniformSetCount;
   bool _isActualMode = true;
-  String _selectedCategoryTab = 'SC'; // 'SC', 'OEBC', 'ALL'
+  String _selectedCategoryTab = 'OEBC'; // 'OEBC', 'SC', 'ALL'
 
   @override
   void initState() {
@@ -90,11 +93,16 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
       _selectedAyId = targetAy.id;
       _selectedAyName = targetAy.name;
 
-      final res = await _sanctionService.generateOfficialUniformSanctionReport(
-        targetAy.id,
-        uniformSetCount: _uniformSetCount,
-        isActual: _isActualMode,
-      );
+      final res = widget.schemeType == SanctionSchemeType.shoesAndBags
+          ? await _sanctionService.generateOfficialShoeBagSanctionReport(
+              targetAy.id,
+              isActual: _isActualMode,
+            )
+          : await _sanctionService.generateOfficialUniformSanctionReport(
+              targetAy.id,
+              uniformSetCount: _uniformSetCount,
+              isActual: _isActualMode,
+            );
 
       setState(() {
         _reportResult = res;
@@ -112,26 +120,13 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
       categoryTab: _selectedCategoryTab,
     );
     if (path.isNotEmpty && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Official Statement exported to Excel:\n$path'),
-          backgroundColor: AppTheme.successGreen,
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(
-            label: 'OPEN FILE',
-            textColor: Colors.white,
-            onPressed: () => ReportService.openReportFile(path),
-          ),
-        ),
+      AppSnackBar.showFileSaved(
+        context,
+        title: 'Official Statement exported to Excel:',
+        filePath: path,
       );
     } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Export cancelled (file not saved).'),
-          backgroundColor: Colors.blueGrey.shade800,
-          duration: const Duration(seconds: 3),
-        ),
-      );
+      AppSnackBar.showInfo(context, 'Export cancelled (file not saved).');
     }
   }
 
@@ -179,36 +174,38 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
                         const SizedBox(height: 20),
 
                         if (_reportResult != null) ...[
-                          if (_selectedCategoryTab == 'SC' || _selectedCategoryTab == 'ALL') ...[
-                            // Statement 1: I to VIII SC Students
-                            _buildStatementTable(_reportResult!.statement1),
-                            const SizedBox(height: 36),
-
-                            // Statement 2: LKG &UKG ,IX to XII std SC Students
-                            _buildStatementTable(_reportResult!.statement2),
-                            const SizedBox(height: 24),
-
-                            // SC Subtotal
-                            _buildSubtotalCard(
-                              'TOTAL EXPENDITURE SANCTION (SC STUDENTS)',
-                              _reportResult!.scCombinedGrandTotalRow,
-                            ),
-                            const SizedBox(height: 36),
-                          ],
-
                           if (_selectedCategoryTab == 'OEBC' || _selectedCategoryTab == 'ALL') ...[
-                            // Statement 1: I to VIII OEBC Students
+                            // Statement 1: OEBC Students
                             _buildStatementTable(_reportResult!.oebcStatement1),
-                            const SizedBox(height: 36),
-
-                            // Statement 2: LKG & UKG, IX to XII OEBC Students
-                            _buildStatementTable(_reportResult!.oebcStatement2),
+                            if (_reportResult!.oebcStatement2.rows.isNotEmpty) ...[
+                              const SizedBox(height: 36),
+                              // Statement 2: LKG & UKG, IX to XII OEBC Students
+                              _buildStatementTable(_reportResult!.oebcStatement2),
+                            ],
                             const SizedBox(height: 24),
 
                             // OEBC Subtotal
                             _buildSubtotalCard(
                               'TOTAL EXPENDITURE SANCTION (OEBC STUDENTS)',
                               _reportResult!.oebcCombinedGrandTotalRow,
+                            ),
+                            const SizedBox(height: 36),
+                          ],
+
+                          if (_selectedCategoryTab == 'SC' || _selectedCategoryTab == 'ALL') ...[
+                            // Statement 1: SC Students
+                            _buildStatementTable(_reportResult!.statement1),
+                            if (_reportResult!.statement2.rows.isNotEmpty) ...[
+                              const SizedBox(height: 36),
+                              // Statement 2: LKG & UKG, IX to XII std SC Students
+                              _buildStatementTable(_reportResult!.statement2),
+                            ],
+                            const SizedBox(height: 24),
+
+                            // SC Subtotal
+                            _buildSubtotalCard(
+                              'TOTAL EXPENDITURE SANCTION (SC STUDENTS)',
+                              _reportResult!.scCombinedGrandTotalRow,
                             ),
                             const SizedBox(height: 36),
                           ],
@@ -271,7 +268,9 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
               ),
               const SizedBox(height: 2),
               Text(
-                'SCHEME OF FREE SUPPLY OF UNIFORMS • STATUTORY ${_isActualMode ? "EXPENDITURE SANCTION" : "ESTIMATED REQUIREMENT"}',
+                widget.schemeType == SanctionSchemeType.shoesAndBags
+                    ? 'SCHEME OF FREE SUPPLY OF SCHOOL SHOES & BAGS • STATUTORY ${_isActualMode ? "EXPENDITURE SANCTION" : "ESTIMATED REQUIREMENT"}'
+                    : 'SCHEME OF FREE SUPPLY OF UNIFORMS • STATUTORY ${_isActualMode ? "EXPENDITURE SANCTION" : "ESTIMATED REQUIREMENT"}',
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
@@ -280,7 +279,9 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
                 ),
               ),
               Text(
-                'EXPENDITURE SANCTION TOWARDS SUPPLY OF UNIFORM MATERIALS • ACADEMIC SESSION: $_selectedAyName • $_uniformSetCount SETS • MODE: ${_isActualMode ? "ACTUAL SANCTION" : "EXPECTED ESTIMATION"}',
+                widget.schemeType == SanctionSchemeType.shoesAndBags
+                    ? 'EXPENDITURE SANCTION TOWARDS SUPPLY OF SCHOOL SHOES & BAGS • ACADEMIC SESSION: $_selectedAyName • MODE: ${_isActualMode ? "ACTUAL SANCTION" : "EXPECTED ESTIMATION"}'
+                    : 'EXPENDITURE SANCTION TOWARDS SUPPLY OF UNIFORM MATERIALS • ACADEMIC SESSION: $_selectedAyName • $_uniformSetCount SETS • MODE: ${_isActualMode ? "ACTUAL SANCTION" : "EXPECTED ESTIMATION"}',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
@@ -334,22 +335,23 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
               },
             ),
 
-            // Uniform Sets Multiplier
-            _buildDropdownPill<int>(
-              label: 'Sets',
-              value: _uniformSetCount,
-              items: const [
-                DropdownMenuItem(value: 2, child: Text('2 Uniform Sets')),
-                DropdownMenuItem(value: 3, child: Text('3 Uniform Sets')),
-                DropdownMenuItem(value: 4, child: Text('4 Uniform Sets')),
-              ],
-              onChanged: (val) {
-                if (val != null) {
-                  setState(() => _uniformSetCount = val);
-                  _loadData();
-                }
-              },
-            ),
+            // Uniform Sets Multiplier (Cloth only)
+            if (widget.schemeType != SanctionSchemeType.shoesAndBags)
+              _buildDropdownPill<int>(
+                label: 'Sets',
+                value: _uniformSetCount,
+                items: const [
+                  DropdownMenuItem(value: 2, child: Text('2 Uniform Sets')),
+                  DropdownMenuItem(value: 3, child: Text('3 Uniform Sets')),
+                  DropdownMenuItem(value: 4, child: Text('4 Uniform Sets')),
+                ],
+                onChanged: (val) {
+                  if (val != null) {
+                    setState(() => _uniformSetCount = val);
+                    _loadData();
+                  }
+                },
+              ),
           ],
         ),
 
@@ -536,9 +538,9 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
   Widget _buildCategoryTabs() {
     return Row(
       children: [
-        _buildTabChip('SC Students Statements', 'SC', Icons.people),
-        const SizedBox(width: 8),
         _buildTabChip('OEBC Students Statement', 'OEBC', Icons.groups_outlined),
+        const SizedBox(width: 8),
+        _buildTabChip('SC Students Statements', 'SC', Icons.people),
         const SizedBox(width: 8),
         _buildTabChip('All Categories (Consolidated)', 'ALL', Icons.account_balance),
       ],
@@ -573,6 +575,31 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
     );
   }
 
+  static const Map<int, TableColumnWidth> _sanctionTableColumnWidths = {
+    0: FixedColumnWidth(230), // Item
+    1: FixedColumnWidth(75),  // Rate per metre (Rs.)
+    2: FixedColumnWidth(85),  // Puducherry Req
+    3: FixedColumnWidth(85),  // Puducherry Stock
+    4: FixedColumnWidth(85),  // Puducherry Net Req
+    5: FixedColumnWidth(95),  // Puducherry Cost
+    6: FixedColumnWidth(85),  // Karaikal Req
+    7: FixedColumnWidth(85),  // Karaikal Stock
+    8: FixedColumnWidth(85),  // Karaikal Net Req
+    9: FixedColumnWidth(95),  // Karaikal Cost
+    10: FixedColumnWidth(80), // Mahe Req
+    11: FixedColumnWidth(80), // Mahe Stock
+    12: FixedColumnWidth(80), // Mahe Net Req
+    13: FixedColumnWidth(90), // Mahe Cost
+    14: FixedColumnWidth(80), // Yanam Req
+    15: FixedColumnWidth(80), // Yanam Stock
+    16: FixedColumnWidth(80), // Yanam Net Req
+    17: FixedColumnWidth(90), // Yanam Cost
+    18: FixedColumnWidth(95), // Total Requirement
+    19: FixedColumnWidth(85), // Total Stock
+    20: FixedColumnWidth(95), // Total Net Requirement
+    21: FixedColumnWidth(110),// Total cost (Rs.)
+  };
+
   Widget _buildStatementTable(SanctionStatementData stmt) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -596,68 +623,81 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
           ),
         ),
 
-        // Multi-level Grid Table
-        Table(
-          border: TableBorder.all(color: Colors.black87, width: 1.0),
-          columnWidths: const {
-            0: FlexColumnWidth(3.4), // Item
-            1: FlexColumnWidth(1.2), // Rate per metre (Rs.)
-            2: FlexColumnWidth(1.2), // Puducherry Req
-            3: FlexColumnWidth(1.4), // Puducherry Cost
-            4: FlexColumnWidth(1.2), // Karaikal Req
-            5: FlexColumnWidth(1.4), // Karaikal Cost
-            6: FlexColumnWidth(1.1), // Mahe Req
-            7: FlexColumnWidth(1.3), // Mahe Cost
-            8: FlexColumnWidth(1.1), // Yanam Req
-            9: FlexColumnWidth(1.3), // Yanam Cost
-            10: FlexColumnWidth(1.3), // Total Requirement
-            11: FlexColumnWidth(1.6), // Total cost (Rs.)
-          },
-          children: [
-            // Row 1: Primary Grouping Headers
-            TableRow(
-              decoration: BoxDecoration(color: Colors.grey.shade200),
+        // Multi-level Grid Table with Horizontal Scroll
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: 2050,
+            child: Table(
+              border: TableBorder.all(color: Colors.black87, width: 1.0),
+              columnWidths: _sanctionTableColumnWidths,
               children: [
-                _buildHeaderCell('Item'),
-                _buildHeaderCell('Rate per metre (Rs.)'),
-                _buildHeaderCell('Puducherry Region'),
-                const SizedBox(),
-                _buildHeaderCell('Karaikal Region'),
-                const SizedBox(),
-                _buildHeaderCell('Mahe Region'),
-                const SizedBox(),
-                _buildHeaderCell('Yanam Region'),
-                const SizedBox(),
-                _buildHeaderCell('Total Requirement'),
-                _buildHeaderCell('Total cost (Rs.)'),
+                // Row 1: Primary Grouping Headers
+                TableRow(
+                  decoration: BoxDecoration(color: Colors.grey.shade200),
+                  children: [
+                    _buildHeaderCell('Item'),
+                    _buildHeaderCell(widget.schemeType == SanctionSchemeType.shoesAndBags ? 'Rate (Rs.)' : 'Rate per metre (Rs.)'),
+                    _buildHeaderCell('Puducherry Region'),
+                    const SizedBox(),
+                    const SizedBox(),
+                    const SizedBox(),
+                    _buildHeaderCell('Karaikal Region'),
+                    const SizedBox(),
+                    const SizedBox(),
+                    const SizedBox(),
+                    _buildHeaderCell('Mahe Region'),
+                    const SizedBox(),
+                    const SizedBox(),
+                    const SizedBox(),
+                    _buildHeaderCell('Yanam Region'),
+                    const SizedBox(),
+                    const SizedBox(),
+                    const SizedBox(),
+                    _buildHeaderCell('Total Requirement'),
+                    const SizedBox(),
+                    const SizedBox(),
+                    _buildHeaderCell('Total cost (Rs.)'),
+                  ],
+                ),
+
+                // Row 2: Secondary Metric Headers (Actual, Stock on hand, Net, Cost)
+                TableRow(
+                  decoration: BoxDecoration(color: Colors.grey.shade200),
+                  children: [
+                    const SizedBox(), // Under Item
+                    const SizedBox(), // Under Rate
+                    _buildSubHeaderCell('Actual requirement'),
+                    _buildSubHeaderCell('Stock on hand'),
+                    _buildSubHeaderCell('Net requirement'),
+                    _buildSubHeaderCell('Cost (Rs.)'),
+                    _buildSubHeaderCell('Actual requirement'),
+                    _buildSubHeaderCell('Stock on hand'),
+                    _buildSubHeaderCell('Net requirement'),
+                    _buildSubHeaderCell('Cost (Rs.)'),
+                    _buildSubHeaderCell('Actual requirement'),
+                    _buildSubHeaderCell('Stock on hand'),
+                    _buildSubHeaderCell('Net requirement'),
+                    _buildSubHeaderCell('Cost (Rs.)'),
+                    _buildSubHeaderCell('Actual requirement'),
+                    _buildSubHeaderCell('Stock on hand'),
+                    _buildSubHeaderCell('Net requirement'),
+                    _buildSubHeaderCell('Cost (Rs.)'),
+                    _buildSubHeaderCell('Actual requirement'),
+                    _buildSubHeaderCell('Stock on hand'),
+                    _buildSubHeaderCell('Net requirement'),
+                    const SizedBox(), // Under Total cost (Rs.)
+                  ],
+                ),
+
+                // Data Rows
+                ...stmt.rows.map((row) => _buildDataRow(row)),
+
+                // Statement Total Row
+                _buildTotalRow(stmt.totalRow),
               ],
             ),
-
-            // Row 2: Secondary Metric Headers
-            TableRow(
-              decoration: BoxDecoration(color: Colors.grey.shade200),
-              children: [
-                const SizedBox(), // Under Item
-                const SizedBox(), // Under Rate
-                _buildSubHeaderCell('Actual requirement'),
-                _buildSubHeaderCell('Cost (Rs.)'),
-                _buildSubHeaderCell('Actual requirement'),
-                _buildSubHeaderCell('Cost (Rs.)'),
-                _buildSubHeaderCell('Actual requirement'),
-                _buildSubHeaderCell('Cost (Rs.)'),
-                _buildSubHeaderCell('Actual requirement'),
-                _buildSubHeaderCell('Cost (Rs.)'),
-                const SizedBox(), // Under Total Requirement
-                const SizedBox(), // Under Total cost
-              ],
-            ),
-
-            // Data Rows
-            ...stmt.rows.map((row) => _buildDataRow(row)),
-
-            // Statement Total Row
-            _buildTotalRow(stmt.totalRow),
-          ],
+          ),
         ),
       ],
     );
@@ -672,14 +712,28 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
           align: TextAlign.center,
         ),
         _buildCell(_formatQty(row.puducherryReq)),
+        _buildCell(_formatQty(row.puducherryStock)),
+        _buildCell(_formatQty(row.puducherryNetReq)),
         _buildCell(_formatCost(row.puducherryCost)),
+
         _buildCell(_formatQty(row.karaikalReq)),
+        _buildCell(_formatQty(row.karaikalStock)),
+        _buildCell(_formatQty(row.karaikalNetReq)),
         _buildCell(_formatCost(row.karaikalCost)),
+
         _buildCell(_formatQty(row.maheReq)),
+        _buildCell(_formatQty(row.maheStock)),
+        _buildCell(_formatQty(row.maheNetReq)),
         _buildCell(_formatCost(row.maheCost)),
+
         _buildCell(_formatQty(row.yanamReq)),
+        _buildCell(_formatQty(row.yanamStock)),
+        _buildCell(_formatQty(row.yanamNetReq)),
         _buildCell(_formatCost(row.yanamCost)),
+
         _buildCell(_formatQty(row.totalRequirement), isBold: true),
+        _buildCell(_formatQty(row.totalStock), isBold: true),
+        _buildCell(_formatQty(row.totalNetRequirement), isBold: true),
         _buildCell(_formatCost(row.totalCost), isBold: true),
       ],
     );
@@ -699,14 +753,28 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
         _buildCell(row.item, align: TextAlign.left, isBold: true),
         _buildCell('—', align: TextAlign.center, isBold: true),
         _buildCell(_formatQty(row.puducherryReq), isBold: true),
+        _buildCell(_formatQty(row.puducherryStock), isBold: true),
+        _buildCell(_formatQty(row.puducherryNetReq), isBold: true),
         _buildCell(_formatCost(row.puducherryCost), isBold: true),
+
         _buildCell(_formatQty(row.karaikalReq), isBold: true),
+        _buildCell(_formatQty(row.karaikalStock), isBold: true),
+        _buildCell(_formatQty(row.karaikalNetReq), isBold: true),
         _buildCell(_formatCost(row.karaikalCost), isBold: true),
+
         _buildCell(_formatQty(row.maheReq), isBold: true),
+        _buildCell(_formatQty(row.maheStock), isBold: true),
+        _buildCell(_formatQty(row.maheNetReq), isBold: true),
         _buildCell(_formatCost(row.maheCost), isBold: true),
+
         _buildCell(_formatQty(row.yanamReq), isBold: true),
+        _buildCell(_formatQty(row.yanamStock), isBold: true),
+        _buildCell(_formatQty(row.yanamNetReq), isBold: true),
         _buildCell(_formatCost(row.yanamCost), isBold: true),
+
         _buildCell(_formatQty(row.totalRequirement), isBold: true),
+        _buildCell(_formatQty(row.totalStock), isBold: true),
+        _buildCell(_formatQty(row.totalNetRequirement), isBold: true),
         _buildCell(_formatCost(row.totalCost), isBold: true),
       ],
     );
@@ -735,25 +803,18 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
               ),
             ),
           ),
-          Table(
-            border: TableBorder.all(color: Colors.black87, width: 1.0),
-            columnWidths: const {
-              0: FlexColumnWidth(3.4),
-              1: FlexColumnWidth(1.2),
-              2: FlexColumnWidth(1.2),
-              3: FlexColumnWidth(1.4),
-              4: FlexColumnWidth(1.2),
-              5: FlexColumnWidth(1.4),
-              6: FlexColumnWidth(1.1),
-              7: FlexColumnWidth(1.3),
-              8: FlexColumnWidth(1.1),
-              9: FlexColumnWidth(1.3),
-              10: FlexColumnWidth(1.3),
-              11: FlexColumnWidth(1.6),
-            },
-            children: [
-              _buildTotalRow(row),
-            ],
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: 2050,
+              child: Table(
+                border: TableBorder.all(color: Colors.black87, width: 1.0),
+                columnWidths: _sanctionTableColumnWidths,
+                children: [
+                  _buildTotalRow(row),
+                ],
+              ),
+            ),
           ),
         ],
       ),
@@ -787,27 +848,20 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
               ),
             ),
           ),
-          Table(
-            border: TableBorder.all(color: Colors.black87, width: 1.0),
-            columnWidths: const {
-              0: FlexColumnWidth(3.4),
-              1: FlexColumnWidth(1.2),
-              2: FlexColumnWidth(1.2),
-              3: FlexColumnWidth(1.4),
-              4: FlexColumnWidth(1.2),
-              5: FlexColumnWidth(1.4),
-              6: FlexColumnWidth(1.1),
-              7: FlexColumnWidth(1.3),
-              8: FlexColumnWidth(1.1),
-              9: FlexColumnWidth(1.3),
-              10: FlexColumnWidth(1.3),
-              11: FlexColumnWidth(1.6),
-            },
-            children: [
-              _buildTotalRow(cgt),
-              if (buf != null) _buildTotalRow(buf),
-              if (gross != null) _buildTotalRow(gross),
-            ],
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: 2050,
+              child: Table(
+                border: TableBorder.all(color: Colors.black87, width: 1.0),
+                columnWidths: _sanctionTableColumnWidths,
+                children: [
+                  _buildTotalRow(cgt),
+                  if (buf != null) _buildTotalRow(buf),
+                  if (gross != null) _buildTotalRow(gross),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 12),
           Padding(
@@ -861,7 +915,7 @@ class _SanctionReportScreenState extends State<SanctionReportScreen> {
     );
   }
 
-  Widget _buildHeaderCell(String text, {int rowSpan = 1, int colSpan = 1}) {
+  Widget _buildHeaderCell(String text) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
       child: Text(

@@ -23,10 +23,10 @@ class _RegionCountEntry {
     String c11Acc = '',
     String c12 = '',
     String c12Acc = '',
-  })  : class11Controller = TextEditingController(text: c11),
-        class11AccController = TextEditingController(text: c11Acc),
-        class12Controller = TextEditingController(text: c12),
-        class12AccController = TextEditingController(text: c12Acc);
+  }) : class11Controller = TextEditingController(text: c11),
+       class11AccController = TextEditingController(text: c11Acc),
+       class12Controller = TextEditingController(text: c12),
+       class12AccController = TextEditingController(text: c12Acc);
 }
 
 class SamacheerCatalogScreen extends StatefulWidget {
@@ -57,7 +57,8 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
     return _books.where((b) {
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
-        final match = b.name.toLowerCase().contains(q) ||
+        final match =
+            b.name.toLowerCase().contains(q) ||
             b.code.toLowerCase().contains(q) ||
             b.subject.toLowerCase().contains(q);
         if (!match) return false;
@@ -67,7 +68,8 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
             .split(',')
             .map((c) => c.trim().toLowerCase())
             .toList();
-        final match = cTokens.contains(_classFilter.toLowerCase()) ||
+        final match =
+            cTokens.contains(_classFilter.toLowerCase()) ||
             b.className.toLowerCase() == _classFilter.toLowerCase();
         if (!match) return false;
       }
@@ -91,16 +93,37 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
     setState(() => _isLoading = true);
     final data = await _repo.getTextbooks(syllabusFilter: 'Samacheer');
     final cls = await _studentRepo.getClassLevels();
-    final dbSubjects = await _masterRepo.getOptionValues('Subject', activeOnly: true);
-    final dbMediums = await _masterRepo.getOptionValues('Medium', activeOnly: true);
+    final dbSubjects = await _masterRepo.getOptionValues(
+      'Subject',
+      activeOnly: true,
+    );
+    final dbMediums = await _masterRepo.getOptionValues(
+      'Medium',
+      activeOnly: true,
+    );
 
     setState(() {
       _books = data;
       _classLevels = cls;
       _subjects = dbSubjects.isNotEmpty
           ? dbSubjects.toSet().toList()
-          : ['Tamil', 'English', 'Mathematics', 'Science', 'Social Science', 'Physics', 'Chemistry', 'Biology', 'Accountancy', 'Economics', 'Commerce', 'History'];
-      _mediums = dbMediums.isNotEmpty ? dbMediums.toSet().toList() : ['Tamil', 'English', 'Malayalam', 'Telugu'];
+          : [
+              'Tamil',
+              'English',
+              'Mathematics',
+              'Science',
+              'Social Science',
+              'Physics',
+              'Chemistry',
+              'Biology',
+              'Accountancy',
+              'Economics',
+              'Commerce',
+              'History',
+            ];
+      _mediums = dbMediums.isNotEmpty
+          ? dbMediums.toSet().toList()
+          : ['Tamil', 'English', 'Malayalam', 'Telugu'];
       _isLoading = false;
     });
   }
@@ -115,13 +138,23 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
       text: existing?.applicableClasses ?? existing?.className ?? 'Class 1',
     );
 
-    String? subject =
+    String subject =
         existing?.subject ?? (_subjects.isNotEmpty ? _subjects.first : 'Tamil');
-    String? medium = existing?.medium ?? (_mediums.isNotEmpty ? _mediums.first : 'Tamil');
-    String bookType = existing?.bookType ?? ((subject?.toLowerCase().contains('tamil') ?? false) || (existing?.name.toLowerCase().contains('tamil') ?? false) ? 'LANGUAGE' : 'GENERAL');
-    bool crossSyllabusAllowed = existing?.crossSyllabusAllowed ?? (bookType == 'LANGUAGE' || (subject?.toLowerCase().contains('tamil') ?? false));
+    String medium =
+        existing?.medium ?? (_mediums.isNotEmpty ? _mediums.first : 'Tamil');
+    String bookType =
+        existing?.bookType ??
+        (subject.toLowerCase().contains('tamil') ||
+                (existing?.name.toLowerCase().contains('tamil') ?? false)
+            ? 'LANGUAGE'
+            : 'GENERAL');
+    bool crossSyllabusAllowed =
+        existing?.crossSyllabusAllowed ??
+        (bookType == 'LANGUAGE' || subject.toLowerCase().contains('tamil'));
+    bool isVocational = existing?.isVocational ?? false;
 
-    bool isElective = existing?.isElective ??
+    bool isElective =
+        existing?.isElective ??
         (applicableClassesController.text.contains('11') ||
             applicableClassesController.text.contains('12'));
 
@@ -138,16 +171,23 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
         final c11Acc = counts['class_11_acc'] ?? 0;
         final c12 = counts['class_12'] ?? 0;
         final c12Acc = counts['class_12_acc'] ?? 0;
-        regionEntries.add(_RegionCountEntry(
-          region: regName,
-          c11: c11 > 0 ? '$c11' : '',
-          c11Acc: c11Acc > 0 ? '$c11Acc' : '',
-          c12: c12 > 0 ? '$c12' : '',
-          c12Acc: c12Acc > 0 ? '$c12Acc' : '',
-        ));
+        regionEntries.add(
+          _RegionCountEntry(
+            region: regName,
+            c11: c11 > 0 ? '$c11' : '',
+            c11Acc: c11Acc > 0 ? '$c11Acc' : '',
+            c12: c12 > 0 ? '$c12' : '',
+            c12Acc: c12Acc > 0 ? '$c12Acc' : '',
+          ),
+        );
       });
-    } else if (isElective && ((existing?.class11Count ?? 0) > 0 || (existing?.class11AccCount ?? 0) > 0 || (existing?.class12Count ?? 0) > 0 || (existing?.class12AccCount ?? 0) > 0)) {
-      final reg = (existing?.electiveRegions != null &&
+    } else if (isElective &&
+        ((existing?.class11Count ?? 0) > 0 ||
+            (existing?.class11AccCount ?? 0) > 0 ||
+            (existing?.class12Count ?? 0) > 0 ||
+            (existing?.class12AccCount ?? 0) > 0)) {
+      final reg =
+          (existing?.electiveRegions != null &&
               existing!.electiveRegions != 'All Regions' &&
               existing.electiveRegions.isNotEmpty)
           ? existing.electiveRegions.split(',').first.trim()
@@ -156,20 +196,22 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
       final c11Acc = existing?.class11AccCount ?? 0;
       final c12 = existing?.class12Count ?? 0;
       final c12Acc = existing?.class12AccCount ?? 0;
-      regionEntries.add(_RegionCountEntry(
-        region: reg,
-        c11: c11 > 0 ? '$c11' : '',
-        c11Acc: c11Acc > 0 ? '$c11Acc' : '',
-        c12: c12 > 0 ? '$c12' : '',
-        c12Acc: c12Acc > 0 ? '$c12Acc' : '',
-      ));
+      regionEntries.add(
+        _RegionCountEntry(
+          region: reg,
+          c11: c11 > 0 ? '$c11' : '',
+          c11Acc: c11Acc > 0 ? '$c11Acc' : '',
+          c12: c12 > 0 ? '$c12' : '',
+          c12Acc: c12Acc > 0 ? '$c12Acc' : '',
+        ),
+      );
     }
     if (isElective && regionEntries.isEmpty) {
       regionEntries.add(_RegionCountEntry(region: 'Puducherry'));
     }
 
-    if (subject != null && !_subjects.contains(subject)) _subjects.add(subject);
-    if (medium != null && !_mediums.contains(medium)) _mediums.add(medium);
+    if (!_subjects.contains(subject)) _subjects.add(subject);
+    if (!_mediums.contains(medium)) _mediums.add(medium);
 
     showDialog(
       context: context,
@@ -206,8 +248,10 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                     TextField(
                       controller: applicableClassesController,
                       decoration: const InputDecoration(
-                        labelText: 'Applicable Classes* (comma separated, e.g. Class 6, Class 7, Class 8)',
-                        helperText: 'Supports single or multiple classes mapping for this book',
+                        labelText:
+                            'Applicable Classes* (comma separated, e.g. Class 6, Class 7, Class 8)',
+                        helperText:
+                            'Supports single or multiple classes mapping for this book',
                       ),
                       onChanged: (val) {
                         if (val.contains('11') || val.contains('12')) {
@@ -222,28 +266,51 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: subject,
-                          decoration: const InputDecoration(labelText: 'Subject*'),
+                          decoration: const InputDecoration(
+                            labelText: 'Subject*',
+                          ),
                           items: _subjects
-                              .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                              .toSet()
+                              .map(
+                                (s) =>
+                                    DropdownMenuItem(value: s, child: Text(s)),
+                              )
                               .toList(),
-                          onChanged: (val) => setDialogState(() {
-                            subject = val;
-                            if (subject != null && (subject!.toLowerCase().contains('tamil') || subject!.toLowerCase().contains('language'))) {
-                              bookType = 'LANGUAGE';
-                              crossSyllabusAllowed = true;
+                          onChanged: (val) {
+                            if (val != null) {
+                              setDialogState(() {
+                                subject = val;
+                                if (subject.toLowerCase().contains('tamil') ||
+                                    subject.toLowerCase().contains(
+                                      'language',
+                                    )) {
+                                  bookType = 'LANGUAGE';
+                                  crossSyllabusAllowed = true;
+                                }
+                              });
                             }
-                          }),
+                          },
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: medium,
-                          decoration: const InputDecoration(labelText: 'Medium*'),
+                          decoration: const InputDecoration(
+                            labelText: 'Medium*',
+                          ),
                           items: _mediums
-                              .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                              .toSet()
+                              .map(
+                                (m) =>
+                                    DropdownMenuItem(value: m, child: Text(m)),
+                              )
                               .toList(),
-                          onChanged: (val) => setDialogState(() => medium = val),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setDialogState(() => medium = val);
+                            }
+                          },
                         ),
                       ),
                     ],
@@ -251,7 +318,9 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: rateController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: 'Unit Price Rate (₹)*',
                       prefixIcon: Icon(Icons.currency_rupee, size: 16),
@@ -262,7 +331,10 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                     value: isElective,
                     title: const Text(
                       'Higher Secondary Stream Specific Book (Class 11 / 12)',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     subtitle: const Text(
                       'Enables dedicated regional student counts for Class 11, Class 11 (Acc), Class 12, and Class 12 (Acc)',
@@ -274,9 +346,12 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                       setDialogState(() {
                         isElective = val ?? false;
                         if (isElective) {
-                          applicableClassesController.text = 'Class 11, Class 11 (Acc), Class 12, Class 12 (Acc)';
+                          applicableClassesController.text =
+                              'Class 11, Class 11 (Acc), Class 12, Class 12 (Acc)';
                           if (regionEntries.isEmpty) {
-                            regionEntries.add(_RegionCountEntry(region: 'Puducherry'));
+                            regionEntries.add(
+                              _RegionCountEntry(region: 'Puducherry'),
+                            );
                           }
                         }
                       });
@@ -296,30 +371,52 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                         children: [
                           Row(
                             children: [
-                              const Icon(Icons.location_on, size: 16, color: Colors.teal),
+                              const Icon(
+                                Icons.location_on,
+                                size: 16,
+                                color: Colors.teal,
+                              ),
                               const SizedBox(width: 6),
                               const Text(
                                 'Stream Enrolled Student Counts per Region',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.teal),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.teal,
+                                ),
                               ),
                               const Spacer(),
                               if (regionEntries.length < 4)
                                 OutlinedButton.icon(
                                   onPressed: () {
-                                    final usedRegions = regionEntries.map((e) => e.region).toSet();
-                                    final nextRegion = allAvailableRegions.firstWhere(
-                                      (r) => !usedRegions.contains(r),
-                                      orElse: () => 'Puducherry',
-                                    );
+                                    final usedRegions = regionEntries
+                                        .map((e) => e.region)
+                                        .toSet();
+                                    final nextRegion = allAvailableRegions
+                                        .firstWhere(
+                                          (r) => !usedRegions.contains(r),
+                                          orElse: () => 'Puducherry',
+                                        );
                                     setDialogState(() {
-                                      regionEntries.add(_RegionCountEntry(region: nextRegion));
+                                      regionEntries.add(
+                                        _RegionCountEntry(region: nextRegion),
+                                      );
                                     });
                                   },
                                   icon: const Icon(Icons.add, size: 14),
-                                  label: const Text('Add Region', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                  label: const Text(
+                                    'Add Region',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                                   style: OutlinedButton.styleFrom(
                                     visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
                                   ),
                                 ),
                             ],
@@ -330,7 +427,11 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                               padding: EdgeInsets.symmetric(vertical: 8),
                               child: Text(
                                 'No regions added yet. Click "+ Add Region" to configure stream counts.',
-                                style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppTheme.textMuted),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontStyle: FontStyle.italic,
+                                  color: AppTheme.textMuted,
+                                ),
                               ),
                             )
                           else
@@ -343,7 +444,9 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: Colors.grey.shade300),
+                                  border: Border.all(
+                                    color: Colors.grey.shade300,
+                                  ),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -352,41 +455,68 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                                       children: [
                                         SizedBox(
                                           width: 150,
-                                          child: DropdownButtonFormField<String>(
-                                            isExpanded: true,
-                                            value: allAvailableRegions.contains(item.region)
-                                                ? item.region
-                                                : 'Puducherry',
-                                            decoration: const InputDecoration(
-                                              labelText: 'Region',
-                                              isDense: true,
-                                              contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                                            ),
-                                            items: allAvailableRegions.map((r) {
-                                              final isAlreadyUsed = regionEntries
-                                                  .any((e) => e != item && e.region == r);
-                                              return DropdownMenuItem(
-                                                value: r,
-                                                enabled: !isAlreadyUsed,
-                                                child: Text(
+                                          child:
+                                              DropdownButtonFormField<String>(
+                                                isExpanded: true,
+                                                value: allAvailableRegions
+                                                    .firstWhere(
+                                                      (ar) =>
+                                                          ar.toLowerCase() ==
+                                                          item.region
+                                                              .trim()
+                                                              .toLowerCase(),
+                                                      orElse: () =>
+                                                          'Puducherry',
+                                                    ),
+                                                decoration:
+                                                    const InputDecoration(
+                                                      labelText: 'Region',
+                                                      isDense: true,
+                                                      contentPadding:
+                                                          EdgeInsets.symmetric(
+                                                            horizontal: 8,
+                                                            vertical: 8,
+                                                          ),
+                                                    ),
+                                                items: allAvailableRegions.map((
                                                   r,
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    color: isAlreadyUsed ? Colors.grey : Colors.black87,
-                                                  ),
-                                                ),
-                                              );
-                                            }).toList(),
-                                            onChanged: (val) {
-                                              if (val != null) {
-                                                setDialogState(() => item.region = val);
-                                              }
-                                            },
-                                          ),
+                                                ) {
+                                                  final isAlreadyUsed =
+                                                      regionEntries.any(
+                                                        (e) =>
+                                                            e != item &&
+                                                            e.region == r,
+                                                      );
+                                                  return DropdownMenuItem(
+                                                    value: r,
+                                                    enabled: !isAlreadyUsed,
+                                                    child: Text(
+                                                      r,
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        color: isAlreadyUsed
+                                                            ? Colors.grey
+                                                            : Colors.black87,
+                                                      ),
+                                                    ),
+                                                  );
+                                                }).toList(),
+                                                onChanged: (val) {
+                                                  if (val != null) {
+                                                    setDialogState(
+                                                      () => item.region = val,
+                                                    );
+                                                  }
+                                                },
+                                              ),
                                         ),
                                         const Spacer(),
                                         IconButton(
-                                          icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                            size: 18,
+                                            color: Colors.redAccent,
+                                          ),
                                           tooltip: 'Remove ${item.region}',
                                           onPressed: () {
                                             setDialogState(() {
@@ -407,20 +537,29 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                                               labelText: 'Class 11 (XI)',
                                               hintText: '0',
                                               isDense: true,
-                                              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 8,
+                                                  ),
                                             ),
                                           ),
                                         ),
                                         const SizedBox(width: 6),
                                         Expanded(
                                           child: TextField(
-                                            controller: item.class11AccController,
+                                            controller:
+                                                item.class11AccController,
                                             keyboardType: TextInputType.number,
                                             decoration: const InputDecoration(
                                               labelText: 'XI (Acc)',
                                               hintText: '0',
                                               isDense: true,
-                                              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 8,
+                                                  ),
                                             ),
                                           ),
                                         ),
@@ -433,20 +572,29 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                                               labelText: 'Class 12 (XII)',
                                               hintText: '0',
                                               isDense: true,
-                                              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 8,
+                                                  ),
                                             ),
                                           ),
                                         ),
                                         const SizedBox(width: 6),
                                         Expanded(
                                           child: TextField(
-                                            controller: item.class12AccController,
+                                            controller:
+                                                item.class12AccController,
                                             keyboardType: TextInputType.number,
                                             decoration: const InputDecoration(
                                               labelText: 'XII (Acc)',
                                               hintText: '0',
                                               isDense: true,
-                                              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 8,
+                                                  ),
                                             ),
                                           ),
                                         ),
@@ -465,7 +613,10 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                     value: crossSyllabusAllowed,
                     title: const Text(
                       'Distribute Exclusively to NCERT Schools (Samacheer Cross-Syllabus)',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     subtitle: const Text(
                       'Enables this Samacheer book to be distributed exclusively to NCERT students, while procurement and financing remain booked under Samacheer',
@@ -475,6 +626,26 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                     controlAffinity: ListTileControlAffinity.leading,
                     onChanged: (val) {
                       setDialogState(() => crossSyllabusAllowed = val ?? false);
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  CheckboxListTile(
+                    value: isVocational,
+                    title: const Text(
+                      'Vocational / Skill Education Subject (Add-on Elective)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Marks this textbook as an elective vocational trade (e.g. IT, Physical Activity Trainer, Beauty & Wellness). Automatically tracked for Vocational indents and annexures.',
+                      style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                    ),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    onChanged: (val) {
+                      setDialogState(() => isVocational = val ?? false);
                     },
                   ),
                 ],
@@ -492,7 +663,9 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                 final code = codeController.text.trim().toUpperCase();
                 final rate = double.tryParse(rateController.text.trim());
                 final stock = existing?.totalStock ?? 0;
-                final appClassesStr = isElective ? 'Class 11, Class 11 (Acc), Class 12, Class 12 (Acc)' : applicableClassesController.text.trim();
+                final appClassesStr = isElective
+                    ? 'Class 11, Class 11 (Acc), Class 12, Class 12 (Acc)'
+                    : applicableClassesController.text.trim();
 
                 Map<String, Map<String, int>> electiveRegionCountsMap = {};
                 int totalC11 = 0;
@@ -503,13 +676,23 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
 
                 if (isElective) {
                   for (var item in regionEntries) {
-                    final c11 = int.tryParse(item.class11Controller.text.trim()) ?? 0;
-                    final c11Acc = int.tryParse(item.class11AccController.text.trim()) ?? 0;
-                    final c12 = int.tryParse(item.class12Controller.text.trim()) ?? 0;
-                    final c12Acc = int.tryParse(item.class12AccController.text.trim()) ?? 0;
+                    final c11 =
+                        int.tryParse(item.class11Controller.text.trim()) ?? 0;
+                    final c11Acc =
+                        int.tryParse(item.class11AccController.text.trim()) ??
+                        0;
+                    final c12 =
+                        int.tryParse(item.class12Controller.text.trim()) ?? 0;
+                    final c12Acc =
+                        int.tryParse(item.class12AccController.text.trim()) ??
+                        0;
                     if (c11 < 0 || c11Acc < 0 || c12 < 0 || c12Acc < 0) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Regional student counts must be non-negative integers.')),
+                        const SnackBar(
+                          content: Text(
+                            'Regional student counts must be non-negative integers.',
+                          ),
+                        ),
                       );
                       return;
                     }
@@ -528,10 +711,12 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                     }
                   }
                 }
-                final electiveRegionCountsJson = isElective && electiveRegionCountsMap.isNotEmpty
+                final electiveRegionCountsJson =
+                    isElective && electiveRegionCountsMap.isNotEmpty
                     ? jsonEncode(electiveRegionCountsMap)
                     : null;
-                final electiveRegionsStr = isElective && activeRegions.isNotEmpty
+                final electiveRegionsStr =
+                    isElective && activeRegions.isNotEmpty
                     ? activeRegions.join(', ')
                     : 'All Regions';
 
@@ -543,7 +728,12 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
 
                 final List<int> matchedClassIds = [];
                 for (var rcn in rawClassNames) {
-                  final match = _classLevels.where((cl) => cl.name.trim().toLowerCase() == rcn).firstOrNull;
+                  final normRcn = rcn.replaceAll(' ', '');
+                  final match = _classLevels
+                      .where((cl) =>
+                          cl.name.trim().toLowerCase() == rcn ||
+                          cl.name.replaceAll(' ', '').toLowerCase() == normRcn)
+                      .firstOrNull;
                   if (match != null && !matchedClassIds.contains(match.id)) {
                     matchedClassIds.add(match.id);
                   }
@@ -560,14 +750,18 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                       code: code,
                       syllabus: 'Samacheer',
                       classLevelId: primaryClassId,
-                      subject: subject ?? 'Tamil',
-                      medium: medium ?? 'Tamil',
+                      subject: subject,
+                      medium: medium,
                       rate: rate,
                       totalStock: stock,
                       bookType: bookType,
                       crossSyllabusAllowed: crossSyllabusAllowed,
-                      applicableClasses: appClassesStr.isNotEmpty ? appClassesStr : null,
-                      classLevelIds: matchedClassIds.isNotEmpty ? matchedClassIds : [primaryClassId],
+                      applicableClasses: appClassesStr.isNotEmpty
+                          ? appClassesStr
+                          : null,
+                      classLevelIds: matchedClassIds.isNotEmpty
+                          ? matchedClassIds
+                          : [primaryClassId],
                       isElective: isElective,
                       class11Count: totalC11,
                       class11AccCount: totalC11Acc,
@@ -575,6 +769,7 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                       class12AccCount: totalC12Acc,
                       electiveRegions: electiveRegionsStr,
                       electiveRegionCounts: electiveRegionCountsJson,
+                      isVocational: isVocational,
                     );
                   } else {
                     await _repo.updateTextbook(
@@ -583,14 +778,18 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                       code: code,
                       syllabus: existing.syllabus,
                       classLevelId: primaryClassId,
-                      subject: subject ?? 'Tamil',
-                      medium: medium ?? 'Tamil',
+                      subject: subject,
+                      medium: medium,
                       rate: rate,
                       totalStock: stock,
                       bookType: existing.bookType,
-                      crossSyllabusAllowed: existing.crossSyllabusAllowed,
-                      applicableClasses: appClassesStr.isNotEmpty ? appClassesStr : null,
-                      classLevelIds: matchedClassIds.isNotEmpty ? matchedClassIds : [primaryClassId],
+                      crossSyllabusAllowed: crossSyllabusAllowed,
+                      applicableClasses: appClassesStr.isNotEmpty
+                          ? appClassesStr
+                          : null,
+                      classLevelIds: matchedClassIds.isNotEmpty
+                          ? matchedClassIds
+                          : [primaryClassId],
                       isElective: isElective,
                       class11Count: totalC11,
                       class11AccCount: totalC11Acc,
@@ -598,6 +797,7 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                       class12AccCount: totalC12Acc,
                       electiveRegions: electiveRegionsStr,
                       electiveRegionCounts: electiveRegionCountsJson,
+                      isVocational: isVocational,
                     );
                   }
                   Navigator.pop(ctx);
@@ -605,7 +805,9 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text('Please fill all required fields correctly.'),
+                      content: Text(
+                        'Please fill all required fields correctly.',
+                      ),
                     ),
                   );
                 }
@@ -690,8 +892,9 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
             const SizedBox(height: 12),
             ExcelActionToolbar(
               title: 'Samacheer Catalog Excel Operations',
-              onGenerateTemplate: () =>
-                  _excelService.generateTextbooksTemplate(syllabusFilter: 'Samacheer'),
+              onGenerateTemplate: () => _excelService.generateTextbooksTemplate(
+                syllabusFilter: 'Samacheer',
+              ),
               onImportExcel: (path) =>
                   _excelService.importTextbooksFromExcel(path),
               onExportData: () => _excelService.exportTextbooksToExcel(
@@ -717,7 +920,11 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
-                        value: (['All Classes', ..._classLevels.map((c) => c.name)].contains(_classFilter))
+                        value:
+                            ([
+                              'All Classes',
+                              ..._classLevels.map((c) => c.name),
+                            ].contains(_classFilter))
                             ? _classFilter
                             : 'All Classes',
                         isExpanded: true,
@@ -755,7 +962,11 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
-                        value: (['All Subjects', ..._subjects].contains(_subjectFilter))
+                        value:
+                            ([
+                              'All Subjects',
+                              ..._subjects,
+                            ].contains(_subjectFilter))
                             ? _subjectFilter
                             : 'All Subjects',
                         isExpanded: true,
@@ -769,7 +980,7 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                             value: 'All Subjects',
                             child: Text('All Subjects'),
                           ),
-                          ..._subjects.map(
+                          ..._subjects.toSet().map(
                             (s) => DropdownMenuItem(value: s, child: Text(s)),
                           ),
                         ],
@@ -792,7 +1003,11 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
-                        value: (['All Mediums', ..._mediums].contains(_mediumFilter))
+                        value:
+                            ([
+                              'All Mediums',
+                              ..._mediums,
+                            ].contains(_mediumFilter))
                             ? _mediumFilter
                             : 'All Mediums',
                         isExpanded: true,
@@ -806,7 +1021,7 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                             value: 'All Mediums',
                             child: Text('All Mediums'),
                           ),
-                          ..._mediums.map(
+                          ..._mediums.toSet().map(
                             (m) => DropdownMenuItem(value: m, child: Text(m)),
                           ),
                         ],
@@ -819,7 +1034,9 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                 ],
                 itemType: 'Samacheer Book',
                 onBulkDelete: (items) async {
-                  await _repo.bulkDeleteTextbooks(items.map((i) => i.id).toList());
+                  await _repo.bulkDeleteTextbooks(
+                    items.map((i) => i.id).toList(),
+                  );
                   await _loadData();
                 },
                 headerAction: ElevatedButton.icon(
@@ -859,19 +1076,28 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                           children: [
                             Text(
                               b.name,
-                              style: const TextStyle(fontWeight: FontWeight.bold),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             if (b.isCrossSyllabusEligible) ...[
                               const SizedBox(width: 6),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
                                   color: Colors.amber.shade100,
                                   borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: Colors.amber.shade700),
+                                  border: Border.all(
+                                    color: Colors.amber.shade700,
+                                  ),
                                 ),
                                 child: Text(
-                                  b.isLanguage ? 'SAMACHEER - LANGUAGE' : 'CROSS-SYLLABUS',
+                                  b.isLanguage
+                                      ? 'SAMACHEER - LANGUAGE'
+                                      : 'CROSS-SYLLABUS',
                                   style: TextStyle(
                                     fontSize: 9,
                                     fontWeight: FontWeight.bold,
@@ -880,11 +1106,38 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                                 ),
                               ),
                             ],
+                            if (b.isVocational) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.purple.shade100,
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(
+                                    color: Colors.purple.shade700,
+                                  ),
+                                ),
+                                child: Text(
+                                  'VOCATIONAL',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.purple.shade900,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                         Text(
                           '${b.subject} • ${b.medium} Medium',
-                          style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.textMuted,
+                          ),
                         ),
                       ],
                     ),
@@ -894,7 +1147,10 @@ class _SamacheerCatalogScreenState extends State<SamacheerCatalogScreen> {
                     builder: (b) => Chip(
                       label: Text(
                         b.applicableClasses ?? b.className,
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       backgroundColor: Colors.teal.withValues(alpha: 0.08),
                     ),

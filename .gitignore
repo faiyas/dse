@@ -1,60 +1,20 @@
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
+# Ignore everything at root except flutter, README, and .gitignore
+/*
+!/flutter/
+!/README.md
+!/.gitignore
 
-node_modules
-dist
-dist-ssr
-*.local
-
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-.idea
-.DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-
-# Backend Python files
-__pycache__/
-*.py[cod]
-*$py.class
-*.pyc
-*.pyo
-
-# Django
-backend/db.sqlite3
-backend/db.sqlite3-journal
-backend/*.log
-
-# Environment variables - NEVER COMMIT
-backend/.env
-.env
-*.env
-!.env.example
-
-# Virtual environment
-backend/venv/
-backend/ENV/
-backend/env/
-
-# Validation reports
-backend/validation_report.json
-
-.vercel
-
-# Flutter and Dart
+# Flutter exclusions across all directories
 **/build/
 **/.dart_tool/
 **/.flutter-plugins-dependencies
 **/windows/flutter/ephemeral/
 *.zip
+*.db
+*.sqlite
+*.sqlite3
 *.pdb
+*.bak
+*.log
+.DS_Store
+Thumbs.db

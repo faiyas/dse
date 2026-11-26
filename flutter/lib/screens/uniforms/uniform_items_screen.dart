@@ -299,7 +299,7 @@ class _UniformItemsScreenState extends State<UniformItemsScreen> {
                       await _repo.addUniformItem(
                         code: code,
                         name: name,
-                        unit: unit ?? defaultUnitForType(currentType),
+                        unit: unit,
                         description: descController.text.trim().isEmpty
                             ? null
                             : descController.text.trim(),
@@ -311,7 +311,7 @@ class _UniformItemsScreenState extends State<UniformItemsScreen> {
                         id: existing.id,
                         code: code,
                         name: name,
-                        unit: unit ?? defaultUnitForType(currentType),
+                        unit: unit,
                         description: descController.text.trim().isEmpty
                             ? null
                             : descController.text.trim(),

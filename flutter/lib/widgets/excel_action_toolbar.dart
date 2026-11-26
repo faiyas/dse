@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../core/app_theme.dart';
@@ -9,6 +10,8 @@ class ExcelActionToolbar extends StatefulWidget {
   final Future<ExcelImportResult> Function(String filePath) onImportExcel;
   final Future<String> Function() onExportData;
   final VoidCallback? onRefresh;
+  final Future<String> Function()? onGenerateVocationalTemplate;
+  final Future<ExcelImportResult> Function(String filePath)? onImportVocationalExcel;
 
   const ExcelActionToolbar({
     super.key,
@@ -17,6 +20,8 @@ class ExcelActionToolbar extends StatefulWidget {
     required this.onImportExcel,
     required this.onExportData,
     this.onRefresh,
+    this.onGenerateVocationalTemplate,
+    this.onImportVocationalExcel,
   });
 
   @override
@@ -73,6 +78,9 @@ class _ExcelActionToolbarState extends State<ExcelActionToolbar> {
               dismissDirection: DismissDirection.horizontal,
             ),
           );
+          Timer(const Duration(seconds: 5), () {
+            try { messenger.hideCurrentSnackBar(); } catch (_) {}
+          });
         } else {
           messenger.showSnackBar(
             SnackBar(
@@ -130,7 +138,7 @@ class _ExcelActionToolbarState extends State<ExcelActionToolbar> {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['xlsx', 'xls'],
+      allowedExtensions: ['xlsx'],
     );
 
     if (result == null || result.files.single.path == null) return;
@@ -319,6 +327,190 @@ class _ExcelActionToolbarState extends State<ExcelActionToolbar> {
     }
   }
 
+  void _handleDownloadVocationalTemplate() async {
+    if (widget.onGenerateVocationalTemplate == null) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() => _isProcessing = true);
+    try {
+      final path = await widget.onGenerateVocationalTemplate!();
+      if (mounted) {
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        if (path.isNotEmpty) {
+          messenger.showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Vocational Template saved to: $path',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () {
+                      messenger.hideCurrentSnackBar();
+                      ExcelService.openFileWithSystemDefault(path);
+                    },
+                    child: const Text(
+                      'Open File',
+                      style: TextStyle(
+                        color: Colors.amber,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white, size: 18),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: () => messenger.hideCurrentSnackBar(),
+                  ),
+                ],
+              ),
+              backgroundColor: AppTheme.successGreen,
+              duration: const Duration(seconds: 5),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error generating vocational template: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
+    }
+  }
+
+  void _handleImportVocationalExcel() async {
+    if (widget.onImportVocationalExcel == null) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['xlsx'],
+    );
+    if (result == null || result.files.single.path == null) return;
+    final filePath = result.files.single.path!;
+    setState(() => _isProcessing = true);
+
+    try {
+      final res = await widget.onImportVocationalExcel!(filePath);
+      if (mounted) {
+        showDialog(
+          context: context,
+          builder: (ctx) {
+            final stockWarnings = res.errorMessages.where((e) => e.contains('OUT OF STOCK') || e.contains('INSUFFICIENT STOCK')).toList();
+            final otherErrors = res.errorMessages.where((e) => !e.contains('OUT OF STOCK') && !e.contains('INSUFFICIENT STOCK')).toList();
+
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              title: Row(
+                children: [
+                  Icon(
+                    res.isSuccess ? Icons.check_circle : Icons.error_outline,
+                    color: res.isSuccess ? AppTheme.successGreen : Colors.red,
+                    size: 26,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      res.isSuccess
+                          ? 'Vocational Requirements Import Complete'
+                          : 'Vocational Import Completed with Errors',
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 540,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.purple.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          _buildStatItem('Processed', '${res.totalRowsProcessed}', Colors.blueGrey),
+                          _buildStatItem('Success', '${res.rowsInsertedOrUpdated}', AppTheme.successGreen),
+                          _buildStatItem('Failed', '${res.rowsFailed}', res.rowsFailed > 0 ? Colors.red : Colors.grey),
+                        ],
+                      ),
+                    ),
+                    if (otherErrors.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Text(
+                        'Errors (${otherErrors.length}):',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.red),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        constraints: const BoxConstraints(maxHeight: 180),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: otherErrors.length,
+                          itemBuilder: (c, i) => Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Text(
+                              '• ${otherErrors[i]}',
+                              style: TextStyle(fontSize: 12, color: Colors.red.shade900),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    widget.onRefresh?.call();
+                  },
+                  child: const Text('OK'),
+                ),
+              ],
+            );
+          },
+        );
+        widget.onRefresh?.call();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Vocational Import Error: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
+    }
+  }
+
   void _handleExportData() async {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     setState(() => _isProcessing = true);
@@ -366,6 +558,9 @@ class _ExcelActionToolbarState extends State<ExcelActionToolbar> {
               dismissDirection: DismissDirection.horizontal,
             ),
           );
+          Timer(const Duration(seconds: 5), () {
+            try { messenger.hideCurrentSnackBar(); } catch (_) {}
+          });
         } else {
           messenger.showSnackBar(
             SnackBar(
@@ -472,6 +667,78 @@ class _ExcelActionToolbarState extends State<ExcelActionToolbar> {
                   icon: const Icon(Icons.file_present, size: 16),
                   label: const Text('Export Data to Excel'),
                 ),
+                if (widget.onImportVocationalExcel != null ||
+                    widget.onGenerateVocationalTemplate != null)
+                  PopupMenuButton<String>(
+                    tooltip: 'Vocational / Elective Operations',
+                    onSelected: (val) {
+                      if (val == 'template') {
+                        _handleDownloadVocationalTemplate();
+                      } else if (val == 'import') {
+                        _handleImportVocationalExcel();
+                      }
+                    },
+                    itemBuilder: (ctx) => [
+                      if (widget.onGenerateVocationalTemplate != null)
+                        const PopupMenuItem(
+                          value: 'template',
+                          child: Row(
+                            children: [
+                              Icon(Icons.download, size: 16, color: Colors.purple),
+                              SizedBox(width: 8),
+                              Text('Download Vocational Template'),
+                            ],
+                          ),
+                        ),
+                      if (widget.onImportVocationalExcel != null)
+                        const PopupMenuItem(
+                          value: 'import',
+                          child: Row(
+                            children: [
+                              Icon(Icons.upload_file, size: 16, color: Colors.purple),
+                              SizedBox(width: 8),
+                              Text('Import Vocational Requirements'),
+                            ],
+                          ),
+                        ),
+                    ],
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.purple.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.purple.shade300),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.school,
+                            size: 16,
+                            color: Colors.purple.shade800,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Vocational Annexure',
+                            style: TextStyle(
+                              color: Colors.purple.shade800,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.arrow_drop_down,
+                            size: 18,
+                            color: Colors.purple.shade800,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
             ),
           ],

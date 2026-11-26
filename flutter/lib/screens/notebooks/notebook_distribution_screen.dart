@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../core/app_theme.dart';
 import '../../providers/navigation_provider.dart';
@@ -221,7 +222,15 @@ class _NotebookDistributionScreenState
             : null;
 
         final activeRows = allowedClasses != null
-            ? rows.where((r) => allowedClasses.contains(r.className.toLowerCase())).toList()
+            ? rows.where((r) {
+                final rName = r.className.toLowerCase();
+                if (allowedClasses.contains(rName)) return true;
+                if ((rName == 'class 11' || rName == '11' || rName == 'xi') &&
+                    allowedClasses.any((c) => c.contains('11'))) return true;
+                if ((rName == 'class 12' || rName == '12' || rName == 'xii') &&
+                    allowedClasses.any((c) => c.contains('12'))) return true;
+                return false;
+              }).toList()
             : rows;
 
         int totalB = 0;
@@ -270,16 +279,133 @@ class _NotebookDistributionScreenState
             final netDispatch = (total - oldStock) > 0 ? (total - oldStock) : 0;
             distController.text = netDispatch > 0 ? netDispatch.toString() : targetController.text;
 
+            final schoolRegion = targetSchool?.regionName ?? '';
+
+            bool isRegionEligible(String? elecRegs, String rName) {
+              final r = (elecRegs ?? 'All Regions').trim();
+              if (r.isEmpty || r.toLowerCase().contains('all')) return true;
+              final rLower = rName.toLowerCase().trim();
+              final norm = r.toLowerCase();
+              if (rLower.contains('puducherry') || rLower.contains('pondicherry')) {
+                return norm.contains('puducherry') || norm.contains('pondicherry') || norm.contains('pdy');
+              }
+              if (rLower.contains('karaikal')) return norm.contains('karaikal') || norm.contains('kkl');
+              if (rLower.contains('mahe')) return norm.contains('mahe') || norm.contains('mah');
+              if (rLower.contains('yanam')) return norm.contains('yanam') || norm.contains('ynm');
+              return norm.contains(rLower);
+            }
+
+            Map<String, int> getNbRegionCounts(NotebookItemModel nb, String rName) {
+              if (nb.electiveRegionCounts != null && nb.electiveRegionCounts!.isNotEmpty) {
+                try {
+                  final decoded = jsonDecode(nb.electiveRegionCounts!);
+                  if (decoded is Map) {
+                    final rLower = rName.toLowerCase().trim();
+                    for (var entry in decoded.entries) {
+                      final kLower = entry.key.toString().toLowerCase().trim();
+                      final matches = (rLower.contains('puducherry') && (kLower.contains('puducherry') || kLower.contains('pondicherry'))) ||
+                          (rLower.contains('karaikal') && kLower.contains('karaikal')) ||
+                          (rLower.contains('mahe') && kLower.contains('mahe')) ||
+                          (rLower.contains('yanam') && kLower.contains('yanam')) ||
+                          kLower == rLower;
+                      if (matches && entry.value is Map) {
+                        final v = entry.value as Map;
+                        return {
+                          'class_11': (v['class_11'] as num? ?? v['11'] as num? ?? 0).toInt(),
+                          'class_11_acc': (v['class_11_acc'] as num? ?? v['11_acc'] as num? ?? 0).toInt(),
+                          'class_12': (v['class_12'] as num? ?? v['12'] as num? ?? 0).toInt(),
+                          'class_12_acc': (v['class_12_acc'] as num? ?? v['12_acc'] as num? ?? 0).toInt(),
+                        };
+                      }
+                    }
+                  }
+                } catch (_) {}
+              }
+              return {
+                'class_11': nb.class11Count,
+                'class_11_acc': nb.class11AccCount,
+                'class_12': nb.class12Count,
+                'class_12_acc': nb.class12AccCount,
+              };
+            }
+
             for (var item in _items) {
-              final itemDemand = total;
+              if (item.isElective && !isRegionEligible(item.electiveRegions, schoolRegion)) {
+                itemTargetControllers[item.id]?.text = '0';
+                itemDistControllers[item.id]?.text = '0';
+                itemScTargetControllers[item.id]?.text = '0';
+                itemScDistControllers[item.id]?.text = '0';
+                itemOebcTargetControllers[item.id]?.text = '0';
+                itemOebcDistControllers[item.id]?.text = '0';
+                continue;
+              }
+
+              final itemClassId = item.classLevelId;
+              final itemApp = (item.applicableClasses ?? '').toLowerCase();
+              final itemClass = item.className.toLowerCase();
+              final matchingRows = activeRows.where((r) {
+                if (r.classLevelId == itemClassId) return true;
+                final rName = r.className.toLowerCase();
+                if (itemApp.contains(rName)) return true;
+                if ((itemClass.contains('11') || itemApp.contains('11')) &&
+                    (rName == 'class 11' || rName == '11' || rName == 'xi')) return true;
+                if ((itemClass.contains('12') || itemApp.contains('12')) &&
+                    (rName == 'class 12' || rName == '12' || rName == 'xii')) return true;
+                return false;
+              }).toList();
+
+              int bTotal = 0;
+              int bSc = 0;
+              int bOebc = 0;
+              for (var r in matchingRows) {
+                bTotal += r.totalStudents.toInt();
+                for (var entry in r.casteCounts.entries) {
+                  final catId = entry.key;
+                  final cat = casteCats.where((c) => c.id == catId).firstOrNull;
+                  final isScCat = cat != null && (cat.code.toUpperCase() == 'SC' || cat.name.toUpperCase().contains('SCHEDULED'));
+                  final sum = ((entry.value['boys'] as num? ?? 0) + (entry.value['girls'] as num? ?? 0)).toInt();
+                  if (isScCat) bSc += sum; else bOebc += sum;
+                }
+              }
+
+              final isC11 = itemClass.contains('11') || itemApp.contains('11');
+              final isC12 = itemClass.contains('12') || itemApp.contains('12');
+              final isAcc = item.name.toLowerCase().contains('accountan') ||
+                  item.rulingType.toLowerCase().contains('accountan') ||
+                  item.name.toLowerCase().contains('acc') ||
+                  item.rulingType.toLowerCase().contains('acc') ||
+                  itemClass.contains('acc') ||
+                  itemApp.contains('acc');
+              final isDiary = item.name.toLowerCase().contains('diary') || item.rulingType.toLowerCase().contains('diary');
+
+              final regCounts = getNbRegionCounts(item, schoolRegion);
+              final rC11 = regCounts['class_11'] ?? item.class11Count;
+              final rC11Acc = regCounts['class_11_acc'] ?? item.class11AccCount;
+              final rC12 = regCounts['class_12'] ?? item.class12Count;
+              final rC12Acc = regCounts['class_12_acc'] ?? item.class12AccCount;
+
+              int itemDemand = bTotal;
+              int scDemand = bSc;
+              int oebcDemand = bOebc;
+
+              if (isC11 && (rC11 > 0 || rC11Acc > 0) && !isDiary) {
+                final tot = rC11 + rC11Acc;
+                final ratio = isAcc ? (rC11Acc / tot) : (rC11 / tot);
+                itemDemand = (bTotal * ratio).round();
+                scDemand = (bSc * ratio).round();
+                oebcDemand = (bOebc * ratio).round();
+              } else if (isC12 && (rC12 > 0 || rC12Acc > 0) && !isDiary) {
+                final tot = rC12 + rC12Acc;
+                final ratio = isAcc ? (rC12Acc / tot) : (rC12 / tot);
+                itemDemand = (bTotal * ratio).round();
+                scDemand = (bSc * ratio).round();
+                oebcDemand = (bOebc * ratio).round();
+              }
+
               final oldStk = int.tryParse(itemOldStockControllers[item.id]?.text ?? '') ?? 0;
               final net = (itemDemand - oldStk) > 0 ? (itemDemand - oldStk) : 0;
               itemTargetControllers[item.id]?.text = itemDemand.toString();
               itemDistControllers[item.id]?.text = net.toString();
-
-              final scDemand = scB + scG;
-              final oebcDemand = oebcB + oebcG;
-
               itemScTargetControllers[item.id]?.text = scDemand.toString();
               itemScDistControllers[item.id]?.text = scDemand.toString();
               itemOebcTargetControllers[item.id]?.text = oebcDemand.toString();

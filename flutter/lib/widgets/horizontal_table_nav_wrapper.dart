@@ -12,6 +12,7 @@ class HorizontalTableNavWrapper extends StatefulWidget {
   final bool showFooterArrows;
   final String? title;
   final List<Widget>? headerActions;
+  final bool isExpanded;
 
   const HorizontalTableNavWrapper({
     super.key,
@@ -22,6 +23,7 @@ class HorizontalTableNavWrapper extends StatefulWidget {
     this.showFooterArrows = false,
     this.title,
     this.headerActions,
+    this.isExpanded = false,
   });
 
   @override
@@ -157,7 +159,7 @@ class _HorizontalTableNavWrapperState extends State<HorizontalTableNavWrapper> {
     } catch (_) {}
   }
 
-  Widget _buildArrowControls({bool compact = false}) {
+  Widget _buildArrowControls() {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -318,31 +320,60 @@ class _HorizontalTableNavWrapperState extends State<HorizontalTableNavWrapper> {
               ],
             ),
           ),
-        ScrollConfiguration(
-          behavior: const MaterialScrollBehavior().copyWith(
-            dragDevices: {
-              PointerDeviceKind.mouse,
-              PointerDeviceKind.touch,
-              PointerDeviceKind.trackpad,
-            },
-          ),
-          child: RawScrollbar(
-            controller: _scrollController,
-            thumbVisibility: true,
-            trackVisibility: true,
-            interactive: true,
-            thickness: 10,
-            radius: const Radius.circular(5),
-            thumbColor: AppTheme.primaryNavy.withValues(alpha: 0.5),
-            trackColor: Colors.grey.shade200,
-            trackBorderColor: Colors.grey.shade300,
-            child: SingleChildScrollView(
+        if (widget.isExpanded)
+          Expanded(
+            child: ScrollConfiguration(
+              behavior: const MaterialScrollBehavior().copyWith(
+                dragDevices: {
+                  PointerDeviceKind.mouse,
+                  PointerDeviceKind.touch,
+                  PointerDeviceKind.trackpad,
+                },
+              ),
+              child: RawScrollbar(
+                controller: _scrollController,
+                thumbVisibility: true,
+                trackVisibility: true,
+                interactive: true,
+                thickness: 10,
+                radius: const Radius.circular(5),
+                thumbColor: AppTheme.primaryNavy.withValues(alpha: 0.5),
+                trackColor: Colors.grey.shade200,
+                trackBorderColor: Colors.grey.shade300,
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  scrollDirection: Axis.horizontal,
+                  child: widget.child,
+                ),
+              ),
+            ),
+          )
+        else
+          ScrollConfiguration(
+            behavior: const MaterialScrollBehavior().copyWith(
+              dragDevices: {
+                PointerDeviceKind.mouse,
+                PointerDeviceKind.touch,
+                PointerDeviceKind.trackpad,
+              },
+            ),
+            child: RawScrollbar(
               controller: _scrollController,
-              scrollDirection: Axis.horizontal,
-              child: widget.child,
+              thumbVisibility: true,
+              trackVisibility: true,
+              interactive: true,
+              thickness: 10,
+              radius: const Radius.circular(5),
+              thumbColor: AppTheme.primaryNavy.withValues(alpha: 0.5),
+              trackColor: Colors.grey.shade200,
+              trackBorderColor: Colors.grey.shade300,
+              child: SingleChildScrollView(
+                controller: _scrollController,
+                scrollDirection: Axis.horizontal,
+                child: widget.child,
+              ),
             ),
           ),
-        ),
         if (widget.showFooterArrows)
           Padding(
             padding: const EdgeInsets.only(top: 8),

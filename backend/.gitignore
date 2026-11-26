@@ -1,9 +1,0 @@
-venv/
-env/
-ENV/
-__pycache__/
-*.pyc
-db.sqlite3
-*.bak
-.env
-staticfiles/

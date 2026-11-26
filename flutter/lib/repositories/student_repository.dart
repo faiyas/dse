@@ -168,11 +168,27 @@ class StudentRepository {
     for (var map in res) {
       final item = ClassLevelItem.fromMap(map);
       final norm = item.name.toLowerCase().trim();
+      // Exclude stream-specific duplicate classes in UI matrix
+      if (norm.contains('acc')) continue;
       if (!seen.contains(norm)) {
         seen.add(norm);
         list.add(item);
       }
     }
+
+    // Pedagogical sort order: LKG -> 0, UKG -> 1, Class 1..12 -> 2..13
+    int pedagogicalOrder(String name) {
+      final n = name.trim().toLowerCase();
+      if (n == 'lkg') return 0;
+      if (n == 'ukg') return 1;
+      final match = RegExp(r'\d+').firstMatch(n);
+      if (match != null) {
+        return int.parse(match.group(0)!) + 1;
+      }
+      return 99;
+    }
+
+    list.sort((a, b) => pedagogicalOrder(a.name).compareTo(pedagogicalOrder(b.name)));
     return list;
   }
 
@@ -202,6 +218,8 @@ class StudentRepository {
     }
 
     final List<StudentCountRow> rows = [];
+    final c11 = classLevels.where((cl) => cl.name.toLowerCase() == 'class 11').firstOrNull;
+    final c12 = classLevels.where((cl) => cl.name.toLowerCase() == 'class 12').firstOrNull;
 
     for (var cl in classLevels) {
       final existing = countMap[cl.id];
@@ -213,6 +231,18 @@ class StudentRepository {
         scId = existing['id'] as int;
         boys = existing['boys_count'] as int;
         girls = existing['girls_count'] as int;
+      }
+
+      // Merge legacy Acc counts if this is Class 11 or Class 12
+      int legacyScId = 0;
+      if (cl.id == c11?.id && countMap.containsKey(45)) {
+        boys += (countMap[45]!['boys_count'] as int? ?? 0);
+        girls += (countMap[45]!['girls_count'] as int? ?? 0);
+        legacyScId = countMap[45]!['id'] as int? ?? 0;
+      } else if (cl.id == c12?.id && countMap.containsKey(46)) {
+        boys += (countMap[46]!['boys_count'] as int? ?? 0);
+        girls += (countMap[46]!['girls_count'] as int? ?? 0);
+        legacyScId = countMap[46]!['id'] as int? ?? 0;
       }
 
       final Map<int, Map<String, int>> casteCountsMap = {};
@@ -231,6 +261,21 @@ class StudentRepository {
           casteCountsMap[cId] = {
             'boys': crow['boys_count'] as int,
             'girls': crow['girls_count'] as int,
+          };
+        }
+      }
+
+      if (legacyScId > 0) {
+        final legacyCasteRes = await db.query(
+          'caste_student_counts',
+          where: 'student_count_id = ?',
+          whereArgs: [legacyScId],
+        );
+        for (var crow in legacyCasteRes) {
+          final cId = crow['caste_category_id'] as int;
+          casteCountsMap[cId] = {
+            'boys': (casteCountsMap[cId]?['boys'] ?? 0) + (crow['boys_count'] as int? ?? 0),
+            'girls': (casteCountsMap[cId]?['girls'] ?? 0) + (crow['girls_count'] as int? ?? 0),
           };
         }
       }
@@ -304,9 +349,15 @@ class StudentRepository {
     final Map<int, int> girlsByClass = {};
     final Map<int, Map<int, Map<String, int>>> casteByClass = {};
 
+    final c11Id = classLevels.where((cl) => cl.name.toLowerCase() == 'class 11').firstOrNull?.id;
+    final c12Id = classLevels.where((cl) => cl.name.toLowerCase() == 'class 12').firstOrNull?.id;
+
     for (var c in counts) {
       final scId = c['id'] as int;
-      final clId = c['class_level_id'] as int;
+      int clId = c['class_level_id'] as int;
+      if (clId == 45 && c11Id != null) clId = c11Id;
+      if (clId == 46 && c12Id != null) clId = c12Id;
+
       final b = c['boys_count'] as int;
       final g = c['girls_count'] as int;
 
@@ -393,6 +444,13 @@ class StudentRepository {
     final now = DateTime.now().toIso8601String();
 
     await db.transaction((txn) async {
+      // Clean up legacy 45/46 rows for this school if any
+      await txn.delete(
+        'student_counts',
+        where: 'school_id = ? AND academic_year_id = ? AND class_level_id IN (45, 46)',
+        whereArgs: [schoolId, academicYearId],
+      );
+
       for (var row in rows) {
         int studentCountId = 0;
 
@@ -469,6 +527,7 @@ class StudentRepository {
     String managementTypeFilter = 'All Management Types',
     String genderFilter = 'All Genders',
     String casteFilter = 'All Castes',
+    String schemeFilter = 'All Schemes',
   }) async {
     final db = await _dbHelper.database;
 
@@ -518,6 +577,39 @@ class StudentRepository {
       }
     }
 
+    if (schemeFilter != 'All Schemes') {
+      final sfLower = schemeFilter.toLowerCase();
+      if (sfLower.contains('uniform')) {
+        whereSql += ''' AND COALESCE(sbs.uniform_enabled, 1) = 1 
+          AND (sbs.uniform_classes IS NULL OR sbs.uniform_classes = '' OR LOWER(sbs.uniform_classes) = 'all' 
+               OR instr(',' || REPLACE(LOWER(sbs.uniform_classes), ', ', ',') || ',', ',' || LOWER(cl.name) || ',') > 0)''';
+      } else if (sfLower.contains('ncert')) {
+        whereSql += ''' AND COALESCE(sbs.ncert_enabled, 1) = 1 
+          AND (r.name IN ('MAHE', 'YANAM', 'PY002', 'PY003') OR cl.display_order >= 13)
+          AND (sbs.ncert_classes IS NULL OR sbs.ncert_classes = '' OR LOWER(sbs.ncert_classes) = 'all' 
+               OR instr(',' || REPLACE(LOWER(sbs.ncert_classes), ', ', ',') || ',', ',' || LOWER(cl.name) || ',') > 0)''';
+      } else if (sfLower.contains('samacheer')) {
+        whereSql += ''' AND COALESCE(sbs.samacheer_enabled, 1) = 1 
+          AND r.name NOT IN ('MAHE', 'YANAM', 'PY002', 'PY003') AND cl.display_order BETWEEN 3 AND 12
+          AND (sbs.samacheer_classes IS NULL OR sbs.samacheer_classes = '' OR LOWER(sbs.samacheer_classes) = 'all' 
+               OR instr(',' || REPLACE(LOWER(sbs.samacheer_classes), ', ', ',') || ',', ',' || LOWER(cl.name) || ',') > 0)''';
+      } else if (sfLower.contains('shoe') || sfLower.contains('bag')) {
+        whereSql += ''' AND COALESCE(sbs.uniform_enabled, 1) = 1 
+          AND (sbs.uniform_classes IS NULL OR sbs.uniform_classes = '' OR LOWER(sbs.uniform_classes) = 'all' 
+               OR instr(',' || REPLACE(LOWER(sbs.uniform_classes), ', ', ',') || ',', ',' || LOWER(cl.name) || ',') > 0)''';
+      } else if (sfLower.contains('exercise')) {
+        whereSql += ''' AND (COALESCE(sbs.exercise_notebook_enabled, 1) = 1 OR COALESCE(sbs.notebook_enabled, 1) = 1) 
+          AND cl.display_order BETWEEN 3 AND 16
+          AND (sbs.exercise_notebook_classes IS NULL OR sbs.exercise_notebook_classes = '' OR LOWER(sbs.exercise_notebook_classes) = 'all' 
+               OR instr(',' || REPLACE(LOWER(sbs.exercise_notebook_classes), ', ', ',') || ',', ',' || LOWER(cl.name) || ',') > 0)''';
+      } else if (sfLower.contains('cursive')) {
+        whereSql += ''' AND COALESCE(sbs.cursive_notebook_enabled, 1) = 1 
+          AND cl.display_order BETWEEN 3 AND 7
+          AND (sbs.cursive_notebook_classes IS NULL OR sbs.cursive_notebook_classes = '' OR LOWER(sbs.cursive_notebook_classes) = 'all' 
+               OR instr(',' || REPLACE(LOWER(sbs.cursive_notebook_classes), ', ', ',') || ',', ',' || LOWER(cl.name) || ',') > 0)''';
+      }
+    }
+
     final bool isCasteFiltered = casteFilter == 'SC' || casteFilter == 'OEBC';
     final String casteJoin = isCasteFiltered
         ? " JOIN caste_student_counts csc ON csc.student_count_id = sc.id JOIN caste_categories cc ON csc.caste_category_id = cc.id AND (LOWER(cc.code) = '${casteFilter.toLowerCase()}' OR LOWER(cc.name) LIKE '%${casteFilter == 'SC' ? 'scheduled' : 'other'}%') "
@@ -536,6 +628,7 @@ class StudentRepository {
       $casteJoin
       JOIN class_levels cl ON sc.class_level_id = cl.id
       JOIN schools s ON sc.school_id = s.id
+      LEFT JOIN school_benefit_settings sbs ON sbs.school_id = s.id
       JOIN zones z ON s.zone_id = z.id
       JOIN regions r ON z.region_id = r.id
       $whereSql
@@ -560,6 +653,7 @@ class StudentRepository {
       JOIN student_counts sc ON csc.student_count_id = sc.id
       JOIN class_levels cl ON sc.class_level_id = cl.id
       JOIN schools s ON sc.school_id = s.id
+      LEFT JOIN school_benefit_settings sbs ON sbs.school_id = s.id
       JOIN zones z ON s.zone_id = z.id
       JOIN regions r ON z.region_id = r.id
       JOIN caste_categories cc ON csc.caste_category_id = cc.id
@@ -600,6 +694,7 @@ class StudentRepository {
       $casteJoin
       JOIN class_levels cl ON sc.class_level_id = cl.id
       JOIN schools s ON sc.school_id = s.id
+      LEFT JOIN school_benefit_settings sbs ON sbs.school_id = s.id
       JOIN zones z ON s.zone_id = z.id
       JOIN regions r ON z.region_id = r.id
       $whereSql
@@ -613,7 +708,12 @@ class StudentRepository {
       int cGirls = (r['c_girls'] as num?)?.toInt() ?? 0;
       if (genderFilter == 'Boys') cGirls = 0;
       if (genderFilter == 'Girls') cBoys = 0;
-      classMap[r['name'] as String] = cBoys + cGirls;
+      String cName = r['name'] as String;
+      if (cName.toLowerCase().contains('acc')) {
+        if (cName.contains('11')) cName = 'Class 11';
+        if (cName.contains('12')) cName = 'Class 12';
+      }
+      classMap[cName] = (classMap[cName] ?? 0) + cBoys + cGirls;
     }
 
     // 4. Zone Breakdown
@@ -621,7 +721,9 @@ class StudentRepository {
       SELECT z.name, SUM($boysCol) as c_boys, SUM($girlsCol) as c_girls
       FROM student_counts sc
       $casteJoin
+      JOIN class_levels cl ON sc.class_level_id = cl.id
       JOIN schools s ON sc.school_id = s.id
+      LEFT JOIN school_benefit_settings sbs ON sbs.school_id = s.id
       JOIN zones z ON s.zone_id = z.id
       JOIN regions r ON z.region_id = r.id
       $whereSql
@@ -643,7 +745,9 @@ class StudentRepository {
       SELECT r.name, SUM($boysCol) as c_boys, SUM($girlsCol) as c_girls
       FROM student_counts sc
       $casteJoin
+      JOIN class_levels cl ON sc.class_level_id = cl.id
       JOIN schools s ON sc.school_id = s.id
+      LEFT JOIN school_benefit_settings sbs ON sbs.school_id = s.id
       JOIN zones z ON s.zone_id = z.id
       JOIN regions r ON z.region_id = r.id
       $whereSql

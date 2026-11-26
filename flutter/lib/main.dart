@@ -19,6 +19,21 @@ import 'providers/data_mode_provider.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Filter benign Windows raw keyboard modifier sync artifacts (e.g. Alt / Alt+Tab)
+  final originalOnError = FlutterError.onError;
+  FlutterError.onError = (FlutterErrorDetails details) {
+    final msg = details.exceptionAsString();
+    if (msg.contains('Attempted to send a key down event') ||
+        msg.contains('keys in keysPressed')) {
+      return;
+    }
+    if (originalOnError != null) {
+      originalOnError(details);
+    } else {
+      FlutterError.presentError(details);
+    }
+  };
+
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;

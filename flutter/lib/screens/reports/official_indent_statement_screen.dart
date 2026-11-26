@@ -1,3 +1,5 @@
+import 'scheme_financial_abstract_screen.dart';
+import '../../models/scheme_financial_abstract_model.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -11,7 +13,7 @@ import '../../services/statistics_print_service.dart';
 import '../../widgets/horizontal_table_nav_wrapper.dart';
 import '../../widgets/print_share_statistics_button.dart';
 
-enum IndentStatementType { ncert, samacheer, notebook }
+enum IndentStatementType { ncert, samacheer, vocational, notebook, cursiveNotebook, exerciseNotebook, shoes, bags, shoesAndBags }
 
 class OfficialIndentStatementScreen extends StatefulWidget {
   final IndentStatementType type;
@@ -46,6 +48,26 @@ class OfficialIndentStatementScreen extends StatefulWidget {
 
 class _OfficialIndentStatementScreenState
     extends State<OfficialIndentStatementScreen> {
+
+  SchemeAbstractCategory get _mappedAbstractCategory {
+    switch (widget.type) {
+      case IndentStatementType.samacheer:
+        return SchemeAbstractCategory.samacheerTextbooks;
+      case IndentStatementType.ncert:
+        return SchemeAbstractCategory.ncertTextbooks;
+      case IndentStatementType.vocational:
+        return SchemeAbstractCategory.vocationalTextbooks;
+      case IndentStatementType.cursiveNotebook:
+        return SchemeAbstractCategory.cursiveNotebooks;
+      case IndentStatementType.exerciseNotebook:
+      case IndentStatementType.notebook:
+      case IndentStatementType.shoes:
+      case IndentStatementType.bags:
+      case IndentStatementType.shoesAndBags:
+        return SchemeAbstractCategory.exerciseNotebooks;
+    }
+  }
+
   final ReportService _reportService = ReportService();
   final AcademicYearRepository _ayRepo = AcademicYearRepository();
   final TextbookRepository _tbRepo = TextbookRepository();
@@ -71,7 +93,7 @@ class _OfficialIndentStatementScreenState
   late String _standardRange;
   late String _schoolTypeFilter;
   late Set<int> _excludedBookIds;
-  String _selectedRegionTab = 'All 4 Regions (Consolidated)';
+  String _selectedRegionTab = 'All 4 Regions (Combined Sum)';
   Map<String, double> _regionBufferPcts = {
     'Puducherry': 3.0,
     'Karaikal': 3.0,
@@ -84,13 +106,30 @@ class _OfficialIndentStatementScreenState
   List<dynamic> _allCatalogItems = [];
 
   // Computed KPIs
+  int _totalActualCopies = 0;
+  int _totalStockCopies = 0;
   int _totalCopies = 0;
   double _totalBudget = 0.0;
+  double _grossCatalogueBudget = 0.0;
   int _totalBufferCopies = 0;
   int _activeTitlesCount = 0;
+  double _oebcBudget = 0.0;
+  double _scBudget = 0.0;
 
-  late final TextEditingController _bufferController;
-  late final TextEditingController _discountController;
+  TextEditingController? _bufferController;
+  TextEditingController? _discountController;
+
+  TextEditingController get _effectiveBufferController {
+    return _bufferController ??= TextEditingController(
+      text: _bufferPct % 1 == 0 ? _bufferPct.toInt().toString() : _bufferPct.toString(),
+    );
+  }
+
+  TextEditingController get _effectiveDiscountController {
+    return _discountController ??= TextEditingController(
+      text: _discountPct % 1 == 0 ? _discountPct.toInt().toString() : _discountPct.toString(),
+    );
+  }
 
   @override
   void initState() {
@@ -99,7 +138,7 @@ class _OfficialIndentStatementScreenState
     _isActualMode = widget.initialIsActual;
     _community = widget.initialCommunity ?? 'TOTAL';
     _bufferPct = widget.initialBufferPct ?? 3.0;
-    _discountPct = widget.type == IndentStatementType.notebook ? 0.0 : (widget.initialBookDiscountPct ?? 0.0);
+    _discountPct = widget.initialBookDiscountPct ?? 0.0;
     _standardRange = widget.initialStandardRange ?? 'All Standards';
     _schoolTypeFilter = widget.initialSchoolTypeFilter ?? 'All School Types';
     _excludedBookIds = widget.initialExcludedBookIds != null
@@ -124,8 +163,8 @@ class _OfficialIndentStatementScreenState
 
   @override
   void dispose() {
-    _bufferController.dispose();
-    _discountController.dispose();
+    _bufferController?.dispose();
+    _discountController?.dispose();
     super.dispose();
   }
 
@@ -145,9 +184,33 @@ class _OfficialIndentStatementScreenState
         return 'NCERT TEXTBOOK REGIONAL INDENT STATEMENT';
       case IndentStatementType.samacheer:
         return 'SAMACHEER KALVI TEXTBOOK REGIONAL INDENT STATEMENT';
+      case IndentStatementType.vocational:
+        return 'VOCATIONAL TEXTBOOK REGIONAL INDENT STATEMENT';
+      case IndentStatementType.cursiveNotebook:
+        return 'STATUTORY CURSIVE NOTEBOOK REQUIREMENT & INDENT STATEMENT';
+      case IndentStatementType.exerciseNotebook:
+        return 'STATUTORY EXERCISE NOTEBOOK REQUIREMENT & INDENT STATEMENT';
       case IndentStatementType.notebook:
         return 'STATUTORY NOTEBOOK REQUIREMENT & INDENT STATEMENT';
+      case IndentStatementType.shoes:
+        return 'STATUTORY SCHOOL SHOES REQUIREMENT & INDENT STATEMENT';
+      case IndentStatementType.bags:
+        return 'STATUTORY SCHOOL BAGS REQUIREMENT & INDENT STATEMENT';
+      case IndentStatementType.shoesAndBags:
+        return 'STATUTORY SCHOOL SHOES & BAGS REQUIREMENT & INDENT STATEMENT';
     }
+  }
+
+  double _extractCostFromReport(AnnexureReportData d) {
+    for (var r in d.rows) {
+      final f = r.cells.isNotEmpty ? r.cells.first : '';
+      if (f.toLowerCase().contains('total') || f.toLowerCase().contains('grand')) {
+        if (r.cells.isNotEmpty) {
+          return double.tryParse(r.cells.last.replaceAll(',', '')) ?? 0.0;
+        }
+      }
+    }
+    return 0.0;
   }
 
   String get _schemeSubheading {
@@ -156,8 +219,20 @@ class _OfficialIndentStatementScreenState
         return 'SCHEME OF FREE SUPPLY OF NCERT TEXTBOOKS TO STUDENTS';
       case IndentStatementType.samacheer:
         return 'SCHEME OF FREE SUPPLY OF SAMACHEER KALVI TEXTBOOKS TO STUDENTS';
+      case IndentStatementType.vocational:
+        return 'SCHEME OF FREE SUPPLY OF VOCATIONAL TEXTBOOKS TO STUDENTS';
+      case IndentStatementType.cursiveNotebook:
+        return 'SCHEME OF FREE SUPPLY OF CURSIVE NOTEBOOKS TO STUDENTS';
+      case IndentStatementType.exerciseNotebook:
+        return 'SCHEME OF FREE SUPPLY OF EXERCISE NOTEBOOKS TO STUDENTS';
       case IndentStatementType.notebook:
         return 'SCHEME OF FREE SUPPLY OF EXERCISE & CURSIVE NOTEBOOKS TO STUDENTS';
+      case IndentStatementType.shoes:
+        return 'SCHEME OF FREE SUPPLY OF SCHOOL SHOES TO STUDENTS';
+      case IndentStatementType.bags:
+        return 'SCHEME OF FREE SUPPLY OF SCHOOL BAGS TO STUDENTS';
+      case IndentStatementType.shoesAndBags:
+        return 'SCHEME OF FREE SUPPLY OF SCHOOL SHOES & BAGS TO STUDENTS';
     }
   }
 
@@ -180,7 +255,21 @@ class _OfficialIndentStatementScreenState
         _selectedAyName = targetAy.name;
 
         AnnexureReportData data;
-        if (widget.type == IndentStatementType.ncert) {
+        if (widget.type == IndentStatementType.shoes ||
+            widget.type == IndentStatementType.bags ||
+            widget.type == IndentStatementType.shoesAndBags) {
+          final cat = widget.type == IndentStatementType.shoes
+              ? 'SHOES'
+              : (widget.type == IndentStatementType.bags ? 'BAGS' : 'ALL');
+          data = await _reportService.generateRegionalShoeBagRequirementReport(
+            academicYearId: targetAy.id,
+            itemCategory: cat,
+            community: _community,
+            additionalBufferPct: _bufferPct,
+            isActual: _isActualMode,
+          );
+          _allCatalogItems = [];
+        } else if (widget.type == IndentStatementType.ncert) {
           data = await _reportService.generateRegionalTextbookRequirementReport(
             academicYearId: targetAy.id,
             syllabus: 'NCERT',
@@ -208,22 +297,221 @@ class _OfficialIndentStatementScreenState
             isActual: _isActualMode,
           );
           _allCatalogItems = await _tbRepo.getTextbooks(syllabusFilter: 'Samacheer');
-        } else {
-          data = await _reportService.generateRegionalNotebookRequirementReport(
+        } else if (widget.type == IndentStatementType.vocational) {
+          data = await _reportService.generateRegionalTextbookRequirementReport(
             academicYearId: targetAy.id,
-            notebookType: 'ALL',
+            syllabus: 'VOCATIONAL',
             community: _community,
             additionalBufferPct: _bufferPct,
+            bookDiscountPct: _discountPct,
+            standardRange: _standardRange,
+            schoolTypeFilter: _schoolTypeFilter,
+            excludedBookIds: _excludedBookIds,
+            regionBufferPcts: _regionBufferPcts,
+            isActual: _isActualMode,
+          );
+          _allCatalogItems = await _tbRepo.getTextbooks(syllabusFilter: 'VOCATIONAL');
+        } else {
+          final nbType = widget.type == IndentStatementType.cursiveNotebook
+              ? 'Cursive'
+              : (widget.type == IndentStatementType.exerciseNotebook ? 'Exercise' : 'ALL');
+          data = await _reportService.generateRegionalNotebookRequirementReport(
+            academicYearId: targetAy.id,
+            notebookType: nbType,
+            community: _community,
+            additionalBufferPct: _bufferPct,
+            bookDiscountPct: _discountPct,
             standardRange: _standardRange,
             schoolTypeFilter: _schoolTypeFilter,
             excludedNotebookIds: _excludedBookIds,
             regionBufferPcts: _regionBufferPcts,
             isActual: _isActualMode,
           );
-          _allCatalogItems = await _nbRepo.getNotebookItems();
+          _allCatalogItems = await _nbRepo.getNotebookItems(typeFilter: nbType == 'ALL' ? null : nbType);
         }
 
         _calculateKPIs(data);
+
+        // Calculate OEBC and SC totals for the statutory G.O. Consolidated Sanction Box
+        double oebcVal = 0.0;
+        double scVal = 0.0;
+        try {
+          final isNb = widget.type == IndentStatementType.notebook ||
+              widget.type == IndentStatementType.cursiveNotebook ||
+              widget.type == IndentStatementType.exerciseNotebook;
+
+          if (widget.type == IndentStatementType.shoes ||
+              widget.type == IndentStatementType.bags ||
+              widget.type == IndentStatementType.shoesAndBags) {
+            final cat = widget.type == IndentStatementType.shoes
+                ? 'SHOES'
+                : (widget.type == IndentStatementType.bags ? 'BAGS' : 'ALL');
+            if (_community == 'OEBC') {
+              oebcVal = _totalBudget;
+              final sData = await _reportService.generateRegionalShoeBagRequirementReport(
+                academicYearId: targetAy.id,
+                itemCategory: cat,
+                community: 'SC',
+                additionalBufferPct: _bufferPct,
+                isActual: _isActualMode,
+              );
+              scVal = _extractCostFromReport(sData);
+            } else if (_community == 'SC') {
+              scVal = _totalBudget;
+              final oData = await _reportService.generateRegionalShoeBagRequirementReport(
+                academicYearId: targetAy.id,
+                itemCategory: cat,
+                community: 'OEBC',
+                additionalBufferPct: _bufferPct,
+                isActual: _isActualMode,
+              );
+              oebcVal = _extractCostFromReport(oData);
+            } else {
+              final oData = await _reportService.generateRegionalShoeBagRequirementReport(
+                academicYearId: targetAy.id,
+                itemCategory: cat,
+                community: 'OEBC',
+                additionalBufferPct: _bufferPct,
+                isActual: _isActualMode,
+              );
+              final sData = await _reportService.generateRegionalShoeBagRequirementReport(
+                academicYearId: targetAy.id,
+                itemCategory: cat,
+                community: 'SC',
+                additionalBufferPct: _bufferPct,
+                isActual: _isActualMode,
+              );
+              oebcVal = _extractCostFromReport(oData);
+              scVal = _extractCostFromReport(sData);
+            }
+          } else if (isNb) {
+            final nbType = widget.type == IndentStatementType.cursiveNotebook
+                ? 'Cursive'
+                : (widget.type == IndentStatementType.exerciseNotebook ? 'Exercise' : 'ALL');
+            if (_community == 'OEBC') {
+              oebcVal = _totalBudget;
+              final sData = await _reportService.generateRegionalNotebookRequirementReport(
+                academicYearId: targetAy.id,
+                notebookType: nbType,
+                community: 'SC',
+                additionalBufferPct: _bufferPct,
+                bookDiscountPct: _discountPct,
+                standardRange: _standardRange,
+                schoolTypeFilter: _schoolTypeFilter,
+                excludedNotebookIds: _excludedBookIds,
+                regionBufferPcts: _regionBufferPcts,
+                isActual: _isActualMode,
+              );
+              scVal = _extractCostFromReport(sData);
+            } else if (_community == 'SC') {
+              scVal = _totalBudget;
+              final oData = await _reportService.generateRegionalNotebookRequirementReport(
+                academicYearId: targetAy.id,
+                notebookType: nbType,
+                community: 'OEBC',
+                additionalBufferPct: _bufferPct,
+                bookDiscountPct: _discountPct,
+                standardRange: _standardRange,
+                schoolTypeFilter: _schoolTypeFilter,
+                excludedNotebookIds: _excludedBookIds,
+                regionBufferPcts: _regionBufferPcts,
+                isActual: _isActualMode,
+              );
+              oebcVal = _extractCostFromReport(oData);
+            } else {
+              final oData = await _reportService.generateRegionalNotebookRequirementReport(
+                academicYearId: targetAy.id,
+                notebookType: nbType,
+                community: 'OEBC',
+                additionalBufferPct: _bufferPct,
+                bookDiscountPct: _discountPct,
+                standardRange: _standardRange,
+                schoolTypeFilter: _schoolTypeFilter,
+                excludedNotebookIds: _excludedBookIds,
+                regionBufferPcts: _regionBufferPcts,
+                isActual: _isActualMode,
+              );
+              final sData = await _reportService.generateRegionalNotebookRequirementReport(
+                academicYearId: targetAy.id,
+                notebookType: nbType,
+                community: 'SC',
+                additionalBufferPct: _bufferPct,
+                bookDiscountPct: _discountPct,
+                standardRange: _standardRange,
+                schoolTypeFilter: _schoolTypeFilter,
+                excludedNotebookIds: _excludedBookIds,
+                regionBufferPcts: _regionBufferPcts,
+                isActual: _isActualMode,
+              );
+              oebcVal = _extractCostFromReport(oData);
+              scVal = _extractCostFromReport(sData);
+            }
+          } else {
+            final syl = widget.type == IndentStatementType.ncert
+                ? 'NCERT'
+                : (widget.type == IndentStatementType.samacheer ? 'Samacheer' : 'VOCATIONAL');
+            if (_community == 'OEBC') {
+              oebcVal = _totalBudget;
+              final sData = await _reportService.generateRegionalTextbookRequirementReport(
+                academicYearId: targetAy.id,
+                syllabus: syl,
+                community: 'SC',
+                additionalBufferPct: _bufferPct,
+                bookDiscountPct: _discountPct,
+                standardRange: _standardRange,
+                schoolTypeFilter: _schoolTypeFilter,
+                excludedBookIds: _excludedBookIds,
+                regionBufferPcts: _regionBufferPcts,
+                isActual: _isActualMode,
+              );
+              scVal = _extractCostFromReport(sData);
+            } else if (_community == 'SC') {
+              scVal = _totalBudget;
+              final oData = await _reportService.generateRegionalTextbookRequirementReport(
+                academicYearId: targetAy.id,
+                syllabus: syl,
+                community: 'OEBC',
+                additionalBufferPct: _bufferPct,
+                bookDiscountPct: _discountPct,
+                standardRange: _standardRange,
+                schoolTypeFilter: _schoolTypeFilter,
+                excludedBookIds: _excludedBookIds,
+                regionBufferPcts: _regionBufferPcts,
+                isActual: _isActualMode,
+              );
+              oebcVal = _extractCostFromReport(oData);
+            } else {
+              final oData = await _reportService.generateRegionalTextbookRequirementReport(
+                academicYearId: targetAy.id,
+                syllabus: syl,
+                community: 'OEBC',
+                additionalBufferPct: _bufferPct,
+                bookDiscountPct: _discountPct,
+                standardRange: _standardRange,
+                schoolTypeFilter: _schoolTypeFilter,
+                excludedBookIds: _excludedBookIds,
+                regionBufferPcts: _regionBufferPcts,
+                isActual: _isActualMode,
+              );
+              final sData = await _reportService.generateRegionalTextbookRequirementReport(
+                academicYearId: targetAy.id,
+                syllabus: syl,
+                community: 'SC',
+                additionalBufferPct: _bufferPct,
+                bookDiscountPct: _discountPct,
+                standardRange: _standardRange,
+                schoolTypeFilter: _schoolTypeFilter,
+                excludedBookIds: _excludedBookIds,
+                regionBufferPcts: _regionBufferPcts,
+                isActual: _isActualMode,
+              );
+              oebcVal = _extractCostFromReport(oData);
+              scVal = _extractCostFromReport(sData);
+            }
+          }
+        } catch (_) {}
+        _oebcBudget = oebcVal;
+        _scBudget = scVal;
 
         setState(() {
           _reportData = data;
@@ -238,34 +526,60 @@ class _OfficialIndentStatementScreenState
   }
 
   void _calculateKPIs(AnnexureReportData data) {
+    int totalActual = 0;
+    int totalStock = 0;
     int totalCopies = 0;
     double totalBudget = 0.0;
+    double grossBudget = 0.0;
     int totalBufferCopies = 0;
     int activeTitles = 0;
+
+    final bool hasStdCol = data.headers.isNotEmpty && data.headers[0].toLowerCase() == 'std';
+    final int baseOffset = hasStdCol ? 1 : 0;
+    final int minLen = 29 + baseOffset;
+    final pIdx = 3 + baseOffset;
+    final kIdx = pIdx + 6;
+    final mIdx = kIdx + 6;
+    final yIdx = mIdx + 6;
+    final copiesIdx = yIdx + 6;
+    final costIdx = copiesIdx + 1;
 
     for (var r in data.rows) {
       final firstCell = r.cells.isNotEmpty ? r.cells.first : '';
       if (firstCell.toLowerCase().contains('total') || firstCell.toLowerCase().contains('grand')) {
-        // Consolidated total copies at index 28, cost at index 29
-        if (r.cells.length >= 30) {
-          totalCopies = int.tryParse(r.cells[28].replaceAll(',', '')) ?? totalCopies;
-          totalBudget = double.tryParse(r.cells[29].replaceAll(',', '')) ?? totalBudget;
+        if (r.cells.length >= minLen) {
+          totalActual = (int.tryParse(r.cells[pIdx].replaceAll(',', '')) ?? 0) +
+              (int.tryParse(r.cells[kIdx].replaceAll(',', '')) ?? 0) +
+              (int.tryParse(r.cells[mIdx].replaceAll(',', '')) ?? 0) +
+              (int.tryParse(r.cells[yIdx].replaceAll(',', '')) ?? 0);
+          totalStock = (int.tryParse(r.cells[pIdx + 1].replaceAll(',', '')) ?? 0) +
+              (int.tryParse(r.cells[kIdx + 1].replaceAll(',', '')) ?? 0) +
+              (int.tryParse(r.cells[mIdx + 1].replaceAll(',', '')) ?? 0) +
+              (int.tryParse(r.cells[yIdx + 1].replaceAll(',', '')) ?? 0);
+          totalCopies = int.tryParse(r.cells[copiesIdx].replaceAll(',', '')) ?? totalCopies;
+          totalBudget = double.tryParse(r.cells[costIdx].replaceAll(',', '')) ?? totalBudget;
         }
       } else {
         activeTitles++;
-        // Sum additional buffer copies for Puducherry (7), Karaikal (13), Mahe (19), Yanam (25)
-        if (r.cells.length >= 30) {
-          final pBuf = int.tryParse(r.cells[7].replaceAll(',', '')) ?? 0;
-          final kBuf = int.tryParse(r.cells[13].replaceAll(',', '')) ?? 0;
-          final mBuf = int.tryParse(r.cells[19].replaceAll(',', '')) ?? 0;
-          final yBuf = int.tryParse(r.cells[25].replaceAll(',', '')) ?? 0;
+        if (r.cells.length >= minLen) {
+          final rate = double.tryParse(r.cells[2 + baseOffset].replaceAll(',', '')) ?? 0.0;
+          final pBuf = int.tryParse(r.cells[pIdx + 3].replaceAll(',', '')) ?? 0;
+          final kBuf = int.tryParse(r.cells[kIdx + 3].replaceAll(',', '')) ?? 0;
+          final mBuf = int.tryParse(r.cells[mIdx + 3].replaceAll(',', '')) ?? 0;
+          final yBuf = int.tryParse(r.cells[yIdx + 3].replaceAll(',', '')) ?? 0;
           totalBufferCopies += (pBuf + kBuf + mBuf + yBuf);
+
+          final rowCopies = int.tryParse(r.cells[copiesIdx].replaceAll(',', '')) ?? 0;
+          grossBudget += (rowCopies * rate);
         }
       }
     }
 
+    _totalActualCopies = totalActual;
+    _totalStockCopies = totalStock;
     _totalCopies = totalCopies;
     _totalBudget = totalBudget;
+    _grossCatalogueBudget = grossBudget > 0 ? grossBudget : totalBudget;
     _totalBufferCopies = totalBufferCopies;
     _activeTitlesCount = activeTitles;
   }
@@ -485,46 +799,180 @@ class _OfficialIndentStatementScreenState
       );
     }
 
+    final hasAnyBuffer = _bufferPct > 0 || _regionBufferPcts.values.any((p) => p > 0);
+    final bool hasStdCol = _reportData!.headers.isNotEmpty && _reportData!.headers[0].toLowerCase() == 'std';
+    final int baseOffset = hasStdCol ? 1 : 0;
+    final int minLen = 29 + baseOffset;
+
+    if (_selectedRegionTab == 'All 4 Regions (Combined Sum)') {
+      final scopedHeaders = [
+        ..._reportData!.headers.sublist(0, 3 + baseOffset),
+        'Combined Actual Req.',
+        'Combined Stock',
+        'Combined Net Req.',
+        if (hasAnyBuffer) 'Combined Addl. Buffer',
+        'Combined Sanction Copies',
+        'Combined Total Cost (₹)',
+      ];
+
+      int parseNum(String s) => int.tryParse(s.replaceAll(',', '').trim()) ?? 0;
+
+      final pIdx = 3 + baseOffset;
+      final kIdx = pIdx + 6;
+      final mIdx = kIdx + 6;
+      final yIdx = mIdx + 6;
+      final copiesIdx = yIdx + 6;
+      final costIdx = copiesIdx + 1;
+
+      int grandActual = 0;
+      int grandStock = 0;
+      int grandNet = 0;
+      int grandBuffer = 0;
+      int grandCopies = 0;
+      double grandCost = 0.0;
+
+      final List<AnnexureRowData> scopedRows = [];
+
+      for (var r in _reportData!.rows) {
+        if (r.cells.length < minLen) {
+          final padRow = List<String>.from(r.cells);
+          if (padRow.length < scopedHeaders.length) {
+            padRow.addAll(List.filled(scopedHeaders.length - padRow.length, ''));
+          } else if (padRow.length > scopedHeaders.length) {
+            padRow.length = scopedHeaders.length;
+          }
+          scopedRows.add(AnnexureRowData(padRow));
+          continue;
+        }
+
+        final firstCell = r.cells.isNotEmpty ? r.cells.first.trim().toLowerCase() : '';
+        final isTotalRow = firstCell.contains('total') || firstCell.contains('grand');
+
+        if (isTotalRow) {
+          continue;
+        }
+
+        final actualReq = parseNum(r.cells[pIdx]) + parseNum(r.cells[kIdx]) + parseNum(r.cells[mIdx]) + parseNum(r.cells[yIdx]);
+        final stock = parseNum(r.cells[pIdx + 1]) + parseNum(r.cells[kIdx + 1]) + parseNum(r.cells[mIdx + 1]) + parseNum(r.cells[yIdx + 1]);
+        final netReq = (actualReq - stock) > 0 ? (actualReq - stock) : 0;
+        final addlBuffer = (hasAnyBuffer && netReq > 0)
+            ? (netReq * (_bufferPct / 100.0)).ceil()
+            : 0;
+        final finalCopies = netReq + addlBuffer;
+        final rate = double.tryParse(r.cells[2 + baseOffset].replaceAll(',', '').trim()) ?? 0.0;
+        final effectiveRate = _discountPct > 0
+            ? (rate * (1.0 - (_discountPct / 100.0))).clamp(0.0, double.infinity)
+            : rate;
+        final cost = (finalCopies * effectiveRate).roundToDouble();
+
+        grandActual += actualReq;
+        grandStock += stock;
+        grandNet += netReq;
+        grandBuffer += addlBuffer;
+        grandCopies += finalCopies;
+        grandCost += cost;
+
+        scopedRows.add(AnnexureRowData([
+          ...r.cells.sublist(0, 3 + baseOffset),
+          _fmtNum(actualReq),
+          _fmtNum(stock),
+          _fmtNum(netReq),
+          if (hasAnyBuffer) _fmtNum(addlBuffer),
+          _fmtNum(finalCopies),
+          cost > 0 ? cost.toStringAsFixed(2) : '',
+        ]));
+      }
+
+      final List<String> totalPrefix = List.filled(3 + baseOffset, '');
+      totalPrefix[0] = 'TOTAL';
+
+      scopedRows.add(AnnexureRowData([
+        ...totalPrefix,
+        _fmtNum(grandActual),
+        _fmtNum(grandStock),
+        _fmtNum(grandNet),
+        if (hasAnyBuffer) _fmtNum(grandBuffer),
+        _fmtNum(grandCopies),
+        grandCost > 0 ? grandCost.toStringAsFixed(2) : '0.00',
+      ]));
+
+      return AnnexureReportData(
+        title: '${_reportData!.title} - All 4 Regions (Combined Sum)',
+        code: _reportData!.code,
+        headers: scopedHeaders,
+        rows: scopedRows,
+      );
+    }
+
     if (_selectedRegionTab == 'All 4 Regions (Consolidated)') {
-      return _reportData!;
+      if (hasAnyBuffer) {
+        return _reportData!;
+      }
+      // Zero-Clutter: When Buffer is 0, completely omit the 4 regional buffer columns
+      final excludedIndices = {
+        (3 + baseOffset) + 3,
+        (3 + baseOffset) + 9,
+        (3 + baseOffset) + 15,
+        (3 + baseOffset) + 21,
+      };
+      final scopedHeaders = [
+        for (int i = 0; i < _reportData!.headers.length; i++)
+          if (!excludedIndices.contains(i)) _reportData!.headers[i]
+      ];
+      final scopedRows = _reportData!.rows.map((r) {
+        if (r.cells.length < minLen) return r;
+        return AnnexureRowData([
+          for (int i = 0; i < r.cells.length; i++)
+            if (!excludedIndices.contains(i)) r.cells[i]
+        ]);
+      }).toList();
+
+      return AnnexureReportData(
+        title: _reportData!.title,
+        code: _reportData!.code,
+        headers: scopedHeaders,
+        rows: scopedRows,
+      );
     }
 
     // Filter columns for specific region
-    // Indices in full 30-col table:
-    // Base: 0: Std, 1: Code, 2: Title, 3: Rate
-    // Puducherry: 4: Actual, 5: Stock, 6: Net, 7: Addl, 8: Total, 9: Cost
-    // Karaikal: 10: Actual, 11: Stock, 12: Net, 13: Addl, 14: Total, 15: Cost
-    // Mahe: 16: Actual, 17: Stock, 18: Net, 19: Addl, 20: Total, 21: Cost
-    // Yanam: 22: Actual, 23: Stock, 24: Net, 25: Addl, 26: Total, 27: Cost
-    int startIndex = 4;
-    if (_selectedRegionTab == 'Karaikal') startIndex = 10;
-    if (_selectedRegionTab == 'Mahe') startIndex = 16;
-    if (_selectedRegionTab == 'Yanam') startIndex = 22;
+    int startIndex = 3 + baseOffset;
+    if (_selectedRegionTab == 'Karaikal') startIndex = (3 + baseOffset) + 6;
+    if (_selectedRegionTab == 'Mahe') startIndex = (3 + baseOffset) + 12;
+    if (_selectedRegionTab == 'Yanam') startIndex = (3 + baseOffset) + 18;
+
+    final regBuffer = _regionBufferPcts[_selectedRegionTab] ?? _bufferPct;
+    final regHasBuffer = regBuffer > 0;
 
     final scopedHeaders = [
-      _reportData!.headers[0],
-      _reportData!.headers[1],
-      _reportData!.headers[2],
-      _reportData!.headers[3],
+      ..._reportData!.headers.sublist(0, 3 + baseOffset),
       '$_selectedRegionTab Actual Req.',
       '$_selectedRegionTab Stock',
       '$_selectedRegionTab Net Req.',
-      '$_selectedRegionTab Addl. Buffer (${_bufferPct.toStringAsFixed(1)}%)',
+      if (regHasBuffer) '$_selectedRegionTab Addl. Buffer (${regBuffer.toStringAsFixed(1)}%)',
       '$_selectedRegionTab Total Copies',
       '$_selectedRegionTab Total Cost (₹)',
     ];
 
     final scopedRows = _reportData!.rows.map((r) {
-      if (r.cells.length < 30) return r;
+      if (r.cells.length < minLen) {
+        final padRow = List<String>.from(r.cells);
+        if (padRow.length < scopedHeaders.length) {
+          padRow.addAll(List.filled(scopedHeaders.length - padRow.length, ''));
+        } else if (padRow.length > scopedHeaders.length) {
+          padRow.length = scopedHeaders.length;
+        }
+        return AnnexureRowData(padRow);
+      }
+      final rawStock = r.cells[startIndex + 1].trim();
+      final stockVal = rawStock.isEmpty ? '0' : rawStock;
+
       return AnnexureRowData([
-        r.cells[0],
-        r.cells[1],
-        r.cells[2],
-        r.cells[3],
+        ...r.cells.sublist(0, 3 + baseOffset),
         r.cells[startIndex],
-        r.cells[startIndex + 1],
+        stockVal,
         r.cells[startIndex + 2],
-        r.cells[startIndex + 3],
+        if (regHasBuffer) r.cells[startIndex + 3],
         r.cells[startIndex + 4],
         r.cells[startIndex + 5],
       ]);
@@ -550,12 +998,25 @@ class _OfficialIndentStatementScreenState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _buildHeader(),
-                  const SizedBox(height: 16),
-                  _buildControlBar(),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
+                  if (_selectedRegionTab != 'Finance Abstract') ...[
+                    _buildControlBar(),
+                    const SizedBox(height: 14),
+                    _buildKpiCards(),
+                    const SizedBox(height: 14),
+                  ],
                   _buildRegionTabs(),
                   const SizedBox(height: 12),
-                  _buildStatementTable(),
+                  if (_selectedRegionTab == 'Finance Abstract')
+                    SchemeFinancialAbstractScreen(
+                      embedded: true,
+                      initialCategory: _mappedAbstractCategory,
+                    )
+                  else ...[
+                    _buildStatementTable(),
+                    const SizedBox(height: 24),
+                    _buildOfficialEndorsementSection(),
+                  ],
                 ],
               ),
             ),
@@ -691,23 +1152,22 @@ class _OfficialIndentStatementScreenState
               // Buffer % Type Box (Applicable to Textbooks & Notebooks)
               _buildNumberInputPill(
                 label: 'Buffer %',
-                controller: _bufferController,
+                controller: _effectiveBufferController,
                 onSubmitted: (val) {
                   setState(() => _bufferPct = val);
                   _loadData();
                 },
               ),
 
-              // Discount % Type Box (Applicable ONLY to Textbooks, hidden for Notebooks)
-              if (widget.type != IndentStatementType.notebook)
-                _buildNumberInputPill(
-                  label: 'Discount %',
-                  controller: _discountController,
-                  onSubmitted: (val) {
-                    setState(() => _discountPct = val);
-                    _loadData();
-                  },
-                ),
+              // Discount % Type Box (Applicable to Textbooks & Notebooks)
+              _buildNumberInputPill(
+                label: 'Discount %',
+                controller: _effectiveDiscountController,
+                onSubmitted: (val) {
+                  setState(() => _discountPct = val);
+                  _loadData();
+                },
+              ),
 
               // Standard Range Filter
               _buildDropdownPill<String>(
@@ -817,7 +1277,14 @@ class _OfficialIndentStatementScreenState
                     subtitle: 'Directorate of School Education, Government of Puducherry',
                     academicYearName: _selectedAyName,
                     modeName: isAct ? 'Actual Sanction Mode' : 'Expected Demand Mode',
-                    kpis: const [],
+                    kpis: [
+                      StatisticMetricItem(label: 'Total Copies', value: _fmtNum(_totalCopies)),
+                      if (_totalBufferCopies > 0)
+                        StatisticMetricItem(label: 'Buffer Copies', value: '+${_fmtNum(_totalBufferCopies)}'),
+                      if (_discountPct > 0)
+                        StatisticMetricItem(label: 'Discount', value: '${_discountPct.toStringAsFixed(1)}%'),
+                      StatisticMetricItem(label: 'Net Sanction', value: '₹ ${_fmtCurrency(_totalBudget)}'),
+                    ],
                     tableHeaders: scoped.headers,
                     tableRows: scoped.rows.map((r) => r.cells).toList(),
                     notes: 'Statutory multi-column matrix generated by Directorate of School Education, Puducherry.',
@@ -939,11 +1406,13 @@ class _OfficialIndentStatementScreenState
 
   Widget _buildRegionTabs() {
     final tabs = [
+      'All 4 Regions (Combined Sum)',
       'All 4 Regions (Consolidated)',
       'Puducherry',
       'Karaikal',
       'Mahe',
       'Yanam',
+      'Finance Abstract',
     ];
 
     return SingleChildScrollView(
@@ -951,25 +1420,33 @@ class _OfficialIndentStatementScreenState
       child: Row(
         children: tabs.map((t) {
           final isSelected = _selectedRegionTab == t;
+          final isFinanceAbstract = t == 'Finance Abstract';
           return Padding(
             padding: const EdgeInsets.only(right: 6),
             child: ChoiceChip(
+              avatar: isFinanceAbstract
+                  ? Icon(
+                      Icons.account_balance,
+                      size: 14,
+                      color: isSelected ? Colors.white : AppTheme.primaryNavy,
+                    )
+                  : null,
               label: Text(t),
               selected: isSelected,
               onSelected: (val) {
                 if (val) setState(() => _selectedRegionTab = t);
               },
-              selectedColor: AppTheme.primaryNavy,
+              selectedColor: isFinanceAbstract ? const Color(0xFF1B365D) : AppTheme.primaryNavy,
               labelStyle: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
                 color: isSelected ? Colors.white : AppTheme.primaryNavy,
               ),
-              backgroundColor: Colors.grey.shade100,
+              backgroundColor: isFinanceAbstract ? const Color(0xFFE8EEF5) : Colors.grey.shade100,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(4),
                 side: BorderSide(
-                  color: isSelected ? AppTheme.primaryNavy : Colors.grey.shade300,
+                  color: isSelected ? AppTheme.primaryNavy : (isFinanceAbstract ? const Color(0xFF1B365D) : Colors.grey.shade300),
                 ),
               ),
             ),
@@ -1081,9 +1558,17 @@ class _OfficialIndentStatementScreenState
                   rowColor = Colors.grey.shade50;
                 }
 
+                final targetLen = scoped.headers.length;
+                List<String> cells = List<String>.from(r.cells);
+                if (cells.length < targetLen) {
+                  cells.addAll(List.filled(targetLen - cells.length, ''));
+                } else if (cells.length > targetLen) {
+                  cells = cells.sublist(0, targetLen);
+                }
+
                 return DataRow(
                   color: rowColor != null ? WidgetStateProperty.all(rowColor) : null,
-                  cells: r.cells.map((c) {
+                  cells: cells.map((c) {
                     return DataCell(
                       Text(
                         c,
@@ -1102,5 +1587,321 @@ class _OfficialIndentStatementScreenState
         ],
       ),
     );
+  }
+
+  Widget _buildKpiCards() {
+    final discountSavings = (_grossCatalogueBudget - _totalBudget).clamp(0.0, double.infinity);
+    final hasBuffer = _totalBufferCopies > 0 || _bufferPct > 0;
+    final hasDiscount = _discountPct > 0 && discountSavings > 0;
+
+    return Wrap(
+      spacing: 12,
+      runSpacing: 10,
+      children: [
+        _buildKpiCard(
+          title: 'ACTIVE CATALOG ITEMS',
+          value: '$_activeTitlesCount Titles',
+          icon: Icons.menu_book,
+          iconColor: const Color(0xFF1E3A8A),
+          subtitle: 'Statutory Prescribed',
+        ),
+        _buildKpiCard(
+          title: 'ACTUAL ENROLLED DEMAND',
+          value: _fmtNum(_totalActualCopies > 0 ? _totalActualCopies : _totalCopies),
+          icon: Icons.people_outline,
+          iconColor: Colors.teal.shade700,
+          subtitle: 'Gross Census Requirement',
+        ),
+        _buildKpiCard(
+          title: 'WAREHOUSE STOCK ON HAND',
+          value: _totalStockCopies > 0 ? '- ${_fmtNum(_totalStockCopies)}' : '0 (Available)',
+          icon: Icons.inventory_2_outlined,
+          iconColor: Colors.deepOrange.shade700,
+          subtitle: _totalStockCopies > 0 ? 'Deducted from Gross Indent' : 'Central Warehouse Stock',
+        ),
+        if (hasBuffer)
+          _buildKpiCard(
+            title: 'ADDITIONAL BUFFER (+${_bufferPct.toStringAsFixed(1)}%)',
+            value: '+ ${_fmtNum(_totalBufferCopies)}',
+            icon: Icons.add_circle_outline,
+            iconColor: Colors.indigo.shade700,
+            subtitle: 'Contingency Allowance',
+          ),
+        _buildKpiCard(
+          title: 'NET INDENT COPIES',
+          value: _fmtNum(_totalCopies),
+          icon: Icons.assignment_turned_in,
+          iconColor: AppTheme.primaryNavy,
+          subtitle: 'Final Purchase Sanction',
+        ),
+        if (hasDiscount) ...[
+          _buildKpiCard(
+            title: 'CATALOGUE GROSS VALUE',
+            value: '₹ ${_fmtCurrency(_grossCatalogueBudget)}',
+            icon: Icons.receipt_long,
+            iconColor: Colors.blueGrey.shade700,
+            subtitle: 'Base Catalogue Price',
+          ),
+          _buildKpiCard(
+            title: 'BOOK DISCOUNT SAVINGS (${_discountPct.toStringAsFixed(1)}%)',
+            value: '- ₹ ${_fmtCurrency(discountSavings)}',
+            icon: Icons.savings_outlined,
+            iconColor: Colors.green.shade800,
+            subtitle: 'Department Savings',
+          ),
+        ],
+        _buildKpiCard(
+          title: 'TOTAL EXPENDITURE SANCTION',
+          value: '₹ ${_fmtCurrency(_totalBudget)}',
+          icon: Icons.account_balance_wallet,
+          iconColor: const Color(0xFF0F766E),
+          isHighlighted: true,
+          subtitle: hasDiscount ? 'Net of ${_discountPct.toStringAsFixed(1)}% Discount' : 'Official Outlay',
+        ),
+      ],
+    );
+  }
+
+  Widget _buildKpiCard({
+    required String title,
+    required String value,
+    required IconData icon,
+    required Color iconColor,
+    String? subtitle,
+    bool isHighlighted = false,
+  }) {
+    return Container(
+      width: 210,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: isHighlighted ? const Color(0xFFF0FDF4) : Colors.white,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: isHighlighted ? const Color(0xFF86EFAC) : Colors.grey.shade300,
+          width: isHighlighted ? 1.5 : 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: iconColor),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.5,
+                    color: Colors.grey.shade700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w900,
+              color: isHighlighted ? const Color(0xFF0F766E) : AppTheme.primaryNavy,
+            ),
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOfficialEndorsementSection() {
+    final isNotebook = widget.type == IndentStatementType.notebook ||
+        widget.type == IndentStatementType.cursiveNotebook ||
+        widget.type == IndentStatementType.exerciseNotebook;
+    final effOebc = _oebcBudget > 0 ? _oebcBudget : (_community == "OEBC" ? _totalBudget : 0.0);
+    final effSc = _scBudget > 0 ? _scBudget : (_community == "SC" ? _totalBudget : 0.0);
+    final totalSanction = (effOebc + effSc) > 0 ? (effOebc + effSc) : _totalBudget;
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Left: Consolidated Sanction Summary Box (Annexure-I + Annexure-II)
+              Expanded(
+                flex: 5,
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.black87, width: 1.2),
+                  ),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
+                        color: Colors.blueGrey.shade900,
+                        child: Text(
+                          widget.type == IndentStatementType.shoesAndBags
+                              ? 'STATUTORY SCHOOL SHOES & BAGS EXPENDITURE SANCTION SUMMARY (G.O.)'
+                              : (widget.type == IndentStatementType.shoes
+                                  ? 'STATUTORY SCHOOL SHOES EXPENDITURE SANCTION SUMMARY (G.O.)'
+                                  : (widget.type == IndentStatementType.bags
+                                      ? 'STATUTORY SCHOOL BAGS EXPENDITURE SANCTION SUMMARY (G.O.)'
+                                      : (isNotebook
+                                          ? 'STATUTORY NOTEBOOK EXPENDITURE SANCTION SUMMARY (G.O.)'
+                                          : 'STATUTORY TEXTBOOK EXPENDITURE SANCTION SUMMARY (G.O.)'))),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.6,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      Table(
+                        border: TableBorder.all(color: Colors.black87, width: 1.0),
+                        columnWidths: const {
+                          0: FlexColumnWidth(1.4),
+                          1: FlexColumnWidth(1.2),
+                        },
+                        children: [
+                          TableRow(
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                child: Text(
+                                  'Annexure - I (OEBC Students)',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                child: Text(
+                                  '₹ ${_fmtCurrency(_oebcBudget > 0 ? _oebcBudget : (_community == "OEBC" ? _totalBudget : 0.0))}',
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ],
+                          ),
+                          TableRow(
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                child: Text(
+                                  'Annexure - II (SC Students)',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                child: Text(
+                                  '₹ ${_fmtCurrency(_scBudget > 0 ? _scBudget : (_community == "SC" ? _totalBudget : 0.0))}',
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ],
+                          ),
+                          TableRow(
+                            decoration: BoxDecoration(color: Colors.amber.shade100),
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                child: Text(
+                                  'Total Sanction Outlay',
+                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: AppTheme.primaryNavy),
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                child: Text(
+                                  '₹ ${_fmtCurrency(totalSanction)}',
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: AppTheme.primaryNavy),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(width: 48),
+
+              // Right: Official Under Secretary Endorsement
+              Expanded(
+                flex: 4,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const SizedBox(height: 36),
+                    const Text(
+                      'UNDER SECRETARY TO GOVT. (SCHOOL EDUCATION)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.5,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Directorate of School Education, Puducherry',
+                      style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _fmtNum(num val) {
+    return val.toString().replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (Match m) => '${m[1]},',
+    );
+  }
+
+  String _fmtCurrency(double val) {
+    final parts = val.toStringAsFixed(2).split('.');
+    final integerPart = parts[0].replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (Match m) => '${m[1]},',
+    );
+    return '$integerPart.${parts[1]}';
   }
 }

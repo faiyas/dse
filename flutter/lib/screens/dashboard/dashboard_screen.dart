@@ -187,6 +187,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _loadDashboardData() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
     try {
       final db = await DatabaseHelper.instance.database;
@@ -429,7 +430,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
         final tbRes = await db.rawQuery('''
           SELECT 
-            tb.type as type,
+            tb.syllabus as type,
             SUM(td.sc_beneficiaries + td.oebc_beneficiaries) as tgt,
             SUM(td.old_stock) as stk,
             SUM(td.distributed_quantity) as dist
@@ -439,7 +440,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           LEFT JOIN zones z ON s.zone_id = z.id
           LEFT JOIN regions r ON z.region_id = r.id
           $tbWhere
-          GROUP BY tb.type
+          GROUP BY tb.syllabus
         ''', tbArgs);
 
         for (var r in tbRes) {
@@ -663,6 +664,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         debugPrint('Error querying stream groups: $e');
       }
 
+      if (!mounted) return;
       setState(() {
         _regionCount = rRes;
         _zoneCount = zRes;
@@ -716,7 +718,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       });
     } catch (e, st) {
       debugPrint('Critical error loading dashboard data: $e\n$st');
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 

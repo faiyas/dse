@@ -10,6 +10,7 @@ import 'package:dse_procurement/repositories/school_repository.dart';
 import 'package:dse_procurement/services/excel_service.dart';
 import 'package:dse_procurement/services/report_service.dart';
 import 'package:dse_procurement/services/backup_service.dart';
+import 'package:dse_procurement/database/database_helper.dart';
 
 class FakePathProviderPlatform extends PathProviderPlatform {
   String? _path;
@@ -67,7 +68,7 @@ void main() {
       expect(File(exportPathDesc).existsSync(), true);
 
       // Test Annexures I - VI
-      final ann1 = await reportService.generateAnnexureI(activeAy!.id);
+      final ann1 = await reportService.generateAnnexureI(activeAy.id);
       expect(ann1.headers.length, 18);
       expect(ann1.rows.isNotEmpty, true);
 
@@ -102,6 +103,28 @@ void main() {
         backupRes.backupFilePath,
       );
       expect(restoreRes.success, true);
+
+      // Test Case A: Restore directly from raw SQLite file (.sqlite)
+      final tempDir = Directory.systemTemp.createTempSync('dse_test_restore_');
+      final rawSqlitePath = '${tempDir.path}${Platform.pathSeparator}dse_procurement.sqlite';
+      final dbPath = await DatabaseHelper.instance.getDatabasePath();
+      await File(dbPath).copy(rawSqlitePath);
+
+      final rawSqliteRestoreRes = await backupService.restoreBackup(rawSqlitePath);
+      expect(rawSqliteRestoreRes.success, true);
+      expect(rawSqliteRestoreRes.message.contains('dse_procurement.sqlite'), true);
+
+      // Test Case B: Restore from an extracted folder containing dse_procurement.sqlite
+      final folderRestoreRes = await backupService.restoreBackup(tempDir.path);
+      expect(folderRestoreRes.success, true);
+
+      // Test Case C: Restore when user clicks backup_manifest.json inside the extracted folder
+      final manifestPath = '${tempDir.path}${Platform.pathSeparator}backup_manifest.json';
+      await File(manifestPath).writeAsString('{"application":"test"}');
+      final manifestRestoreRes = await backupService.restoreBackup(manifestPath);
+      expect(manifestRestoreRes.success, true);
+
+      tempDir.deleteSync(recursive: true);
     });
   });
 }

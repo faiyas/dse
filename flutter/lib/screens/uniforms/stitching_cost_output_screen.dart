@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../../core/app_snackbar.dart';
 import '../../core/app_theme.dart';
 import '../../models/stitching_cost_model.dart';
 import '../../providers/data_mode_provider.dart';
@@ -49,7 +50,7 @@ class _StitchingCostOutputScreenState extends State<StitchingCostOutputScreen> {
   List<AcademicYear> _ayList = [];
   StitchingCostReportResult? _reportResult;
   bool _isActualMode = false;
-  String _selectedCategoryTab = 'SC'; // 'SC', 'OEBC', 'ALL'
+  String _selectedCategoryTab = 'OEBC'; // 'OEBC', 'SC', 'ALL'
   late int _uniformSetCount;
   late String _schoolTypeFilter;
 
@@ -112,26 +113,13 @@ class _StitchingCostOutputScreenState extends State<StitchingCostOutputScreen> {
       categoryTab: _selectedCategoryTab,
     );
     if (path.isNotEmpty && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Official Statement exported to Excel:\n$path'),
-          backgroundColor: AppTheme.successGreen,
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(
-            label: 'OPEN FILE',
-            textColor: Colors.white,
-            onPressed: () => ReportService.openReportFile(path),
-          ),
-        ),
+      AppSnackBar.showFileSaved(
+        context,
+        title: 'Official Statement exported to Excel:',
+        filePath: path,
       );
     } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Export cancelled (file not saved).'),
-          backgroundColor: Colors.blueGrey.shade800,
-          duration: const Duration(seconds: 3),
-        ),
-      );
+      AppSnackBar.showInfo(context, 'Export cancelled (file not saved).');
     }
   }
 
@@ -183,12 +171,12 @@ class _StitchingCostOutputScreenState extends State<StitchingCostOutputScreen> {
                         const SizedBox(height: 20),
 
                         if (_reportResult != null) ...[
-                          if (_selectedCategoryTab == 'SC' || _selectedCategoryTab == 'ALL') ...[
-                            _buildStatementTable(_reportResult!.scStatement),
-                            const SizedBox(height: 32),
-                          ],
                           if (_selectedCategoryTab == 'OEBC' || _selectedCategoryTab == 'ALL') ...[
                             _buildStatementTable(_reportResult!.oebcStatement),
+                            const SizedBox(height: 32),
+                          ],
+                          if (_selectedCategoryTab == 'SC' || _selectedCategoryTab == 'ALL') ...[
+                            _buildStatementTable(_reportResult!.scStatement),
                             const SizedBox(height: 32),
                           ],
                           if (_selectedCategoryTab == 'ALL')
@@ -474,9 +462,9 @@ class _StitchingCostOutputScreenState extends State<StitchingCostOutputScreen> {
   Widget _buildCategoryTabs() {
     return Row(
       children: [
-        _buildTabChip('SC Students Statement', 'SC', Icons.people),
-        const SizedBox(width: 8),
         _buildTabChip('OEBC Students Statement', 'OEBC', Icons.groups_outlined),
+        const SizedBox(width: 8),
+        _buildTabChip('SC Students Statement', 'SC', Icons.people),
         const SizedBox(width: 8),
         _buildTabChip('All Categories (Consolidated)', 'ALL', Icons.account_balance),
       ],

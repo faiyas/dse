@@ -75,13 +75,34 @@ class _ActualStudentScreenState extends State<ActualStudentScreen> {
     final schools = await _schoolRepo.getSchools();
     final zones = await _zoneRepo.getZones();
     final regions = await _regionRepo.getRegions();
-    final classLevels = await db.query('class_levels', orderBy: 'display_order ASC');
+    final rawClassLevels = await db.query('class_levels', orderBy: 'display_order ASC');
     final casteCats = await db.query('caste_categories', orderBy: 'id ASC');
+
+    // Filter out 'acc' classes (Class 11 (Acc), Class 12 (Acc))
+    final filtered = rawClassLevels.where((cl) {
+      final name = (cl['name'] as String? ?? '').toLowerCase();
+      return !name.contains('acc');
+    }).toList();
+
+    // Pedagogical sort order: LKG -> 0, UKG -> 1, Class 1..12 -> 2..13
+    int pedagogicalOrder(String name) {
+      final n = name.trim().toLowerCase();
+      if (n == 'lkg') return 0;
+      if (n == 'ukg') return 1;
+      final match = RegExp(r'\d+').firstMatch(n);
+      if (match != null) {
+        return int.parse(match.group(0)!) + 1;
+      }
+      return 99;
+    }
+
+    filtered.sort((a, b) => pedagogicalOrder(a['name'] as String? ?? '')
+        .compareTo(pedagogicalOrder(b['name'] as String? ?? '')));
 
     _schools = schools;
     _zones = zones;
     _regions = regions;
-    _classLevels = classLevels;
+    _classLevels = filtered;
     _casteCategories = casteCats;
 
     await _loadSchoolCounts();
@@ -140,19 +161,32 @@ class _ActualStudentScreenState extends State<ActualStudentScreen> {
         academicYearId: _activeAyId!,
       );
 
+      final c11Id = _classLevels.where((cl) => (cl['name'] as String? ?? '').toLowerCase() == 'class 11').firstOrNull?['id'] as int?;
+      final c12Id = _classLevels.where((cl) => (cl['name'] as String? ?? '').toLowerCase() == 'class 12').firstOrNull?['id'] as int?;
+
       for (var r in counts) {
-        final m = _controllers[r.classLevelId];
+        int targetClId = r.classLevelId;
+        if (targetClId == 45 && c11Id != null) targetClId = c11Id;
+        if (targetClId == 46 && c12Id != null) targetClId = c12Id;
+
+        final m = _controllers[targetClId];
         if (m != null) {
-          m['boys']!.text = r.boysCount.toString();
-          m['girls']!.text = r.girlsCount.toString();
+          final curB = int.tryParse(m['boys']!.text) ?? 0;
+          final curG = int.tryParse(m['girls']!.text) ?? 0;
+          m['boys']!.text = (curB + r.boysCount).toString();
+          m['girls']!.text = (curG + r.girlsCount).toString();
 
           if (scCategory != null && r.casteCounts.containsKey(scCategory['id'])) {
-            m['sc_boys']!.text = (r.casteCounts[scCategory['id']]?['boys'] ?? 0).toString();
-            m['sc_girls']!.text = (r.casteCounts[scCategory['id']]?['girls'] ?? 0).toString();
+            final curScB = int.tryParse(m['sc_boys']!.text) ?? 0;
+            final curScG = int.tryParse(m['sc_girls']!.text) ?? 0;
+            m['sc_boys']!.text = (curScB + (r.casteCounts[scCategory['id']]?['boys'] ?? 0)).toString();
+            m['sc_girls']!.text = (curScG + (r.casteCounts[scCategory['id']]?['girls'] ?? 0)).toString();
           }
           if (oebcCategory != null && r.casteCounts.containsKey(oebcCategory['id'])) {
-            m['oebc_boys']!.text = (r.casteCounts[oebcCategory['id']]?['boys'] ?? 0).toString();
-            m['oebc_girls']!.text = (r.casteCounts[oebcCategory['id']]?['girls'] ?? 0).toString();
+            final curOebcB = int.tryParse(m['oebc_boys']!.text) ?? 0;
+            final curOebcG = int.tryParse(m['oebc_girls']!.text) ?? 0;
+            m['oebc_boys']!.text = (curOebcB + (r.casteCounts[oebcCategory['id']]?['boys'] ?? 0)).toString();
+            m['oebc_girls']!.text = (curOebcG + (r.casteCounts[oebcCategory['id']]?['girls'] ?? 0)).toString();
           }
         }
       }
@@ -177,12 +211,20 @@ class _ActualStudentScreenState extends State<ActualStudentScreen> {
         GROUP BY asc_tbl.class_level_id
       ''', whereArgs);
 
+      final c11Id = _classLevels.where((cl) => (cl['name'] as String? ?? '').toLowerCase() == 'class 11').firstOrNull?['id'] as int?;
+      final c12Id = _classLevels.where((cl) => (cl['name'] as String? ?? '').toLowerCase() == 'class 12').firstOrNull?['id'] as int?;
+
       for (var r in aggRes) {
-        final clId = r['class_level_id'] as int;
+        int clId = r['class_level_id'] as int;
+        if (clId == 45 && c11Id != null) clId = c11Id;
+        if (clId == 46 && c12Id != null) clId = c12Id;
+
         final m = _controllers[clId];
         if (m != null) {
-          m['boys']!.text = (r['total_boys'] as num? ?? 0).toString();
-          m['girls']!.text = (r['total_girls'] as num? ?? 0).toString();
+          final curB = int.tryParse(m['boys']!.text) ?? 0;
+          final curG = int.tryParse(m['girls']!.text) ?? 0;
+          m['boys']!.text = (curB + (r['total_boys'] as num? ?? 0).toInt()).toString();
+          m['girls']!.text = (curG + (r['total_girls'] as num? ?? 0).toInt()).toString();
         }
       }
 
@@ -198,17 +240,24 @@ class _ActualStudentScreenState extends State<ActualStudentScreen> {
       ''', whereArgs);
 
       for (var c in casteAggRes) {
-        final clId = c['class_level_id'] as int;
+        int clId = c['class_level_id'] as int;
+        if (clId == 45 && c11Id != null) clId = c11Id;
+        if (clId == 46 && c12Id != null) clId = c12Id;
+
         final cId = c['caste_category_id'] as int;
         final m = _controllers[clId];
         if (m != null) {
           if (scCategory != null && cId == scCategory['id']) {
-            m['sc_boys']!.text = (c['caste_boys'] as num? ?? 0).toString();
-            m['sc_girls']!.text = (c['caste_girls'] as num? ?? 0).toString();
+            final curB = int.tryParse(m['sc_boys']!.text) ?? 0;
+            final curG = int.tryParse(m['sc_girls']!.text) ?? 0;
+            m['sc_boys']!.text = (curB + (c['caste_boys'] as num? ?? 0).toInt()).toString();
+            m['sc_girls']!.text = (curG + (c['caste_girls'] as num? ?? 0).toInt()).toString();
           }
           if (oebcCategory != null && cId == oebcCategory['id']) {
-            m['oebc_boys']!.text = (c['caste_boys'] as num? ?? 0).toString();
-            m['oebc_girls']!.text = (c['caste_girls'] as num? ?? 0).toString();
+            final curB = int.tryParse(m['oebc_boys']!.text) ?? 0;
+            final curG = int.tryParse(m['oebc_girls']!.text) ?? 0;
+            m['oebc_boys']!.text = (curB + (c['caste_boys'] as num? ?? 0).toInt()).toString();
+            m['oebc_girls']!.text = (curG + (c['caste_girls'] as num? ?? 0).toInt()).toString();
           }
         }
       }
@@ -263,6 +312,13 @@ class _ActualStudentScreenState extends State<ActualStudentScreen> {
         casteCounts: casteCounts,
       );
     }
+
+    // Clean up any legacy 45/46 rows for this school and year
+    final db = await _dbHelper.database;
+    await db.delete('actual_student_counts',
+      where: 'school_id = ? AND academic_year_id = ? AND class_level_id IN (45, 46)',
+      whereArgs: [_selectedSchool!.id, _activeAyId!],
+    );
 
     if (mounted) {
       setState(() => _isSaving = false);
@@ -363,7 +419,7 @@ class _ActualStudentScreenState extends State<ActualStudentScreen> {
                   // Excel Toolbar
                   ExcelActionToolbar(
                     title: 'Actual Student Census Operations',
-                    onGenerateTemplate: () => _reportService.generateStudentCensusTemplate(),
+                    onGenerateTemplate: () => _reportService.generateStudentCensusTemplate(academicYearId: _activeAyId),
                     onImportExcel: (path) async {
                       if (_activeAyId == null) {
                         return ExcelImportResult(

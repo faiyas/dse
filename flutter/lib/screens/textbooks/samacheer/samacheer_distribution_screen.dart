@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../../core/app_theme.dart';
 import '../../../providers/navigation_provider.dart';
@@ -223,34 +224,78 @@ class _SamacheerDistributionScreenState
             oebcController.text = oebc > 0 ? oebc.toString() : (int.parse(targetController.text) - int.parse(scController.text)).toString();
             distController.text = targetController.text;
 
-            for (var book in _books) {
-              int itemDemand;
-              int itemSc;
-              int itemOebc;
+            final schoolRegion = targetSchool?.regionName ?? '';
 
-              if (book.isElective) {
-                // Elective book: strictly use configured elective student counts
-                final c11 = book.class11Count;
-                final c12 = book.class12Count;
-                final cName = book.className.toLowerCase();
-                if (cName.contains('11') && !cName.contains('12')) {
-                  itemDemand = c11 > 0 ? c11 : (c11 + c12);
-                } else if (cName.contains('12') && !cName.contains('11')) {
-                  itemDemand = c12 > 0 ? c12 : (c11 + c12);
-                } else {
-                  itemDemand = (c11 + c12);
-                }
-                if (itemDemand == 0) itemDemand = 50;
-                itemSc = (itemDemand * 0.3).round();
-                itemOebc = itemDemand - itemSc;
+            bool isRegionEligible(String? elecRegs, String rName) {
+              final r = (elecRegs ?? 'All Regions').trim();
+              if (r.isEmpty || r.toLowerCase().contains('all')) return true;
+              final rLower = rName.toLowerCase().trim();
+              final norm = r.toLowerCase();
+              if (rLower.contains('puducherry') || rLower.contains('pondicherry')) {
+                return norm.contains('puducherry') || norm.contains('pondicherry') || norm.contains('pdy');
+              }
+              if (rLower.contains('karaikal')) return norm.contains('karaikal') || norm.contains('kkl');
+              if (rLower.contains('mahe')) return norm.contains('mahe') || norm.contains('mah');
+              if (rLower.contains('yanam')) return norm.contains('yanam') || norm.contains('ynm');
+              return norm.contains(rLower);
+            }
+
+            Map<String, int> getTbRegionCounts(TextbookItemModel b, String rName) {
+              if (b.electiveRegionCounts != null && b.electiveRegionCounts!.isNotEmpty) {
+                try {
+                  final decoded = jsonDecode(b.electiveRegionCounts!);
+                  if (decoded is Map) {
+                    final rLower = rName.toLowerCase().trim();
+                    for (var entry in decoded.entries) {
+                      final kLower = entry.key.toString().toLowerCase().trim();
+                      final matches = (rLower.contains('puducherry') && (kLower.contains('puducherry') || kLower.contains('pondicherry'))) ||
+                          (rLower.contains('karaikal') && kLower.contains('karaikal')) ||
+                          (rLower.contains('mahe') && kLower.contains('mahe')) ||
+                          (rLower.contains('yanam') && kLower.contains('yanam')) ||
+                          kLower == rLower;
+                      if (matches && entry.value is Map) {
+                        final v = entry.value as Map;
+                        return {
+                          'class_11': (v['class_11'] as num? ?? v['11'] as num? ?? 0).toInt(),
+                          'class_11_acc': (v['class_11_acc'] as num? ?? v['11_acc'] as num? ?? 0).toInt(),
+                          'class_12': (v['class_12'] as num? ?? v['12'] as num? ?? 0).toInt(),
+                          'class_12_acc': (v['class_12_acc'] as num? ?? v['12_acc'] as num? ?? 0).toInt(),
+                        };
+                      }
+                    }
+                  }
+                } catch (_) {}
+              }
+              return {
+                'class_11': b.class11Count,
+                'class_11_acc': b.class11AccCount,
+                'class_12': b.class12Count,
+                'class_12_acc': b.class12AccCount,
+              };
+            }
+
+            for (var book in _books) {
+              int itemDemand = 0;
+              int itemSc = 0;
+              int itemOebc = 0;
+
+              if (book.isElective && !isRegionEligible(book.electiveRegions, schoolRegion)) {
+                itemDemand = 0;
+                itemSc = 0;
+                itemOebc = 0;
               } else {
-                // Non-elective: match book classes with census rows
                 final bClassId = book.classLevelId;
                 final bApp = (book.applicableClasses ?? '').toLowerCase();
+                final bName = book.className.toLowerCase();
                 final matchingRows = rows.where((r) {
                   if (r.classLevelId == bClassId) return true;
                   final rName = r.className.toLowerCase();
-                  return bApp.contains(rName);
+                  if (bApp.contains(rName)) return true;
+                  if ((bName.contains('11') || bApp.contains('11')) &&
+                      (rName == 'class 11' || rName == '11' || rName == 'xi')) return true;
+                  if ((bName.contains('12') || bApp.contains('12')) &&
+                      (rName == 'class 12' || rName == '12' || rName == 'xii')) return true;
+                  return false;
                 }).toList();
 
                 int bTotal = 0;
@@ -268,9 +313,36 @@ class _SamacheerDistributionScreenState
                   }
                 }
 
-                itemDemand = bTotal > 0 ? bTotal : total;
-                itemSc = bSc > 0 ? bSc : (itemDemand * 0.3).round();
-                itemOebc = bOebc > 0 ? bOebc : (itemDemand - itemSc);
+                final isC11 = bName.contains('11') || bApp.contains('11');
+                final isC12 = bName.contains('12') || bApp.contains('12');
+                final isAcc = book.name.toLowerCase().contains('accountan') ||
+                    book.subject.toLowerCase().contains('accountan') ||
+                    bName.contains('acc') ||
+                    bApp.contains('acc');
+
+                final regCounts = getTbRegionCounts(book, schoolRegion);
+                final rC11 = regCounts['class_11'] ?? book.class11Count;
+                final rC11Acc = regCounts['class_11_acc'] ?? book.class11AccCount;
+                final rC12 = regCounts['class_12'] ?? book.class12Count;
+                final rC12Acc = regCounts['class_12_acc'] ?? book.class12AccCount;
+
+                if (isC11 && (rC11 > 0 || rC11Acc > 0)) {
+                  final tot = rC11 + rC11Acc;
+                  final ratio = isAcc ? (rC11Acc / tot) : (rC11 / tot);
+                  itemDemand = (bTotal * ratio).round();
+                  itemSc = (bSc * ratio).round();
+                  itemOebc = (bOebc * ratio).round();
+                } else if (isC12 && (rC12 > 0 || rC12Acc > 0)) {
+                  final tot = rC12 + rC12Acc;
+                  final ratio = isAcc ? (rC12Acc / tot) : (rC12 / tot);
+                  itemDemand = (bTotal * ratio).round();
+                  itemSc = (bSc * ratio).round();
+                  itemOebc = (bOebc * ratio).round();
+                } else {
+                  itemDemand = bTotal;
+                  itemSc = bSc;
+                  itemOebc = bOebc;
+                }
               }
 
               itemTargetControllers[book.id]?.text = itemDemand.toString();
@@ -861,6 +933,13 @@ class _SamacheerDistributionScreenState
               onExportData: () =>
                   _excelService.exportTextbookDistributionsToExcel(syllabusFilter: 'Samacheer'),
               onRefresh: _loadData,
+              onGenerateVocationalTemplate: () =>
+                  _excelService.generateVocationalRequirementsTemplate(),
+              onImportVocationalExcel: (path) =>
+                  _excelService.importVocationalRequirementsFromExcel(
+                    path,
+                    academicYearId: _activeAyId,
+                  ),
             ),
             const SizedBox(height: 8),
             // Stream filter chips

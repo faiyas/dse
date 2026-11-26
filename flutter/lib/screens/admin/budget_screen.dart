@@ -11,7 +11,6 @@ import '../../widgets/dynamic_charts.dart';
 import '../../widgets/excel_action_toolbar.dart';
 import '../../widgets/print_share_statistics_button.dart';
 import '../../widgets/stat_card.dart';
-import '../reports/procurement_budget_screen.dart';
 
 class BudgetScreen extends StatefulWidget {
   const BudgetScreen({super.key});
@@ -126,18 +125,6 @@ class _BudgetScreenState extends State<BudgetScreen> {
     Future.delayed(const Duration(seconds: 3), () {
       if (mounted) setState(() => _isSaved = false);
     });
-  }
-
-  double _calculateTotal() {
-    final c = double.tryParse(_clothController.text) ?? 0.0;
-    final s = double.tryParse(_stitchingController.text) ?? 0.0;
-    final sh = double.tryParse(_shoeController.text) ?? 0.0;
-    final bg = double.tryParse(_bagController.text) ?? 0.0;
-    final nb = double.tryParse(_ncertBooksController.text) ?? 0.0;
-    final sb = double.tryParse(_samacheerBooksController.text) ?? 0.0;
-    final nn = double.tryParse(_ncertNotesController.text) ?? 0.0;
-    final sn = double.tryParse(_samacheerNotesController.text) ?? 0.0;
-    return c + s + sh + bg + nb + sb + nn + sn;
   }
 
   String _formatCurrency(double val) {

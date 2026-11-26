@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/app_snackbar.dart';
 import '../../core/app_theme.dart';
 import '../../models/cloth_material_requirement_model.dart';
 import '../../providers/data_mode_provider.dart';
-import '../../providers/navigation_provider.dart';
 import '../../repositories/academic_year_repository.dart';
 import '../../services/excel_service.dart';
 import '../../services/report_service.dart';
 import '../../services/statistics_print_service.dart';
 import '../../widgets/print_share_statistics_button.dart';
-import '../../widgets/uniform_section_stepper_header.dart';
 import '../../widgets/horizontal_table_nav_wrapper.dart';
 
 class ClothMaterialRequirementScreen extends StatefulWidget {
@@ -19,12 +18,15 @@ class ClothMaterialRequirementScreen extends StatefulWidget {
   final int? initialUniformSetCount;
   final String? initialSchoolTypeFilter;
 
+  final double? initialBufferPct;
+
   const ClothMaterialRequirementScreen({
     super.key,
     this.isModal = false,
     this.initialAcademicYearId,
     this.initialIsActual = false,
     this.initialUniformSetCount,
+    this.initialBufferPct,
     this.initialSchoolTypeFilter,
   });
 
@@ -44,10 +46,22 @@ class _ClothMaterialRequirementScreenState
   String _selectedAyName = '';
   List<AcademicYear> _ayList = [];
   ClothMaterialRequirementReportResult? _reportResult;
-  String _selectedRegionTab = 'Puducherry'; // 'Puducherry', 'Karaikal', 'Mahe', 'Yanam', 'All Regions'
+  String _selectedRegionTab = 'All 4 Regions (Combined)'; // 'Puducherry', 'Karaikal', 'Mahe', 'Yanam', 'All Regions'
   bool _isActualMode = false;
   late int _uniformSetCount;
+  double _bufferPct = 3.0;
+  TextEditingController? _bufferController;
   late String _schoolTypeFilter;
+
+  TextEditingController get _effectiveBufferController {
+    if (_bufferController == null) {
+      _bufferPct = widget.initialBufferPct ?? 3.0;
+      _bufferController = TextEditingController(
+        text: _bufferPct % 1 == 0 ? _bufferPct.toInt().toString() : _bufferPct.toString(),
+      );
+    }
+    return _bufferController!;
+  }
 
   @override
   void initState() {
@@ -55,8 +69,18 @@ class _ClothMaterialRequirementScreenState
     _selectedAyId = widget.initialAcademicYearId;
     _isActualMode = widget.initialIsActual;
     _uniformSetCount = widget.initialUniformSetCount ?? 2;
+    _bufferPct = widget.initialBufferPct ?? 3.0;
+    _bufferController = TextEditingController(
+      text: _bufferPct % 1 == 0 ? _bufferPct.toInt().toString() : _bufferPct.toString(),
+    );
     _schoolTypeFilter = widget.initialSchoolTypeFilter ?? 'All School Types';
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _bufferController?.dispose();
+    super.dispose();
   }
 
   @override
@@ -88,6 +112,7 @@ class _ClothMaterialRequirementScreenState
       final res = await _reportService.generateOfficialClothMaterialRequirementReport(
         targetAy.id,
         uniformSetCount: _uniformSetCount,
+        bufferPct: _bufferPct,
         schoolTypeFilter: _schoolTypeFilter != 'All School Types' ? _schoolTypeFilter : null,
         isActual: _isActualMode,
       );
@@ -108,26 +133,13 @@ class _ClothMaterialRequirementScreenState
       regionFilter: _selectedRegionTab,
     );
     if (path.isNotEmpty && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Official Statement exported to Excel:\n$path'),
-          backgroundColor: AppTheme.successGreen,
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(
-            label: 'OPEN FILE',
-            textColor: Colors.white,
-            onPressed: () => ReportService.openReportFile(path),
-          ),
-        ),
+      AppSnackBar.showFileSaved(
+        context,
+        title: 'Official Statement exported to Excel:',
+        filePath: path,
       );
     } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Export cancelled (file not saved).'),
-          backgroundColor: Colors.blueGrey.shade800,
-          duration: const Duration(seconds: 3),
-        ),
-      );
+      AppSnackBar.showInfo(context, 'Export cancelled (file not saved).');
     }
   }
 
@@ -326,6 +338,51 @@ class _ClothMaterialRequirementScreenState
                 }
               },
             ),
+
+            // Buffer % Input Pill
+            Container(
+              height: 38,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: Colors.grey.shade400),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.archive_outlined, size: 16, color: Color(0xFFD97706)),
+                  const SizedBox(width: 6),
+                  const Text('Buffer:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: 44,
+                    height: 28,
+                    child: TextField(
+                      controller: _effectiveBufferController,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87),
+                      decoration: InputDecoration(
+                        contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                        isDense: true,
+                        filled: true,
+                        fillColor: const Color(0xFFFFFBEB),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(4), borderSide: const BorderSide(color: Color(0xFFF59E0B))),
+                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(4), borderSide: const BorderSide(color: Color(0xFFD97706), width: 1.5)),
+                      ),
+                      onSubmitted: (val) {
+                        final parsed = double.tryParse(val.trim()) ?? 0.0;
+                        setState(() => _bufferPct = parsed);
+                        _loadData();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Text('%', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black54)),
+                ],
+              ),
+            ),
           ],
         ),
 
@@ -368,7 +425,7 @@ class _ClothMaterialRequirementScreenState
                   ],
                   tableHeaders: const [
                     'Category / Standard', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII',
-                    'Total I to VIII', 'LKG & UKG', 'IX', 'X', 'XI', 'XII', 'Total IX to XII', 'Total'
+                    'Total I to VIII', 'LKG', 'UKG', 'Total LKG & UKG', 'IX', 'X', 'XI', 'XII', 'Total IX to XII', 'Grand Total'
                   ],
                   tableRows: rows,
                   notes: 'Official fabric requirement calculations based on statutory meter per student criteria for $_selectedRegionTab.',
@@ -405,11 +462,12 @@ class _ClothMaterialRequirementScreenState
 
   Widget _buildRegionTabs() {
     final tabs = [
+      'All 4 Regions (Combined)',
       'Puducherry',
       'Karaikal',
       'Mahe',
       'Yanam',
-      'All 4 Regions (Consolidated)',
+      'All 4 Regions (Separate Sheets)',
     ];
 
     return SingleChildScrollView(
@@ -448,7 +506,8 @@ class _ClothMaterialRequirementScreenState
   Widget _buildStatementsView() {
     if (_reportResult == null) return const SizedBox();
 
-    if (_selectedRegionTab == 'All 4 Regions (Consolidated)') {
+    if (_selectedRegionTab == 'All 4 Regions (Separate Sheets)' ||
+        _selectedRegionTab == 'All 4 Regions (Consolidated)') {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: _reportResult!.regionalStatements.values.map((stmt) {
@@ -458,9 +517,11 @@ class _ClothMaterialRequirementScreenState
           );
         }).toList(),
       );
+    } else if (_selectedRegionTab == 'All 4 Regions (Combined)') {
+      return _buildSingleRegionalStatement(_reportResult!.combinedStatement);
     } else {
       final stmt = _reportResult!.getStatement(_selectedRegionTab) ??
-          _reportResult!.regionalStatements.values.first;
+          _reportResult!.combinedStatement;
       return _buildSingleRegionalStatement(stmt);
     }
   }
@@ -508,7 +569,9 @@ class _ClothMaterialRequirementScreenState
       'VII',
       'VIII',
       'Total I to VIII',
-      'LKG & UKG',
+      'LKG',
+      'UKG',
+      'Total LKG & UKG',
       'IX',
       'X',
       'XI',
@@ -518,7 +581,7 @@ class _ClothMaterialRequirementScreenState
     ];
 
     return HorizontalTableNavWrapper(
-      title: '17-Column Statement Breakdown (${stmt.regionName})',
+      title: '19-Column Statement Breakdown (${stmt.regionName})',
       child: Container(
         decoration: BoxDecoration(
           border: Border.all(color: Colors.black87),
@@ -532,10 +595,13 @@ class _ClothMaterialRequirementScreenState
               child: Row(
                 children: headers.map((h) {
                   final isLabelCol = h == 'Standard';
-                  final isSummaryCol = h == 'Total I to VIII' || h == 'Total' || h == 'Grand Total';
+                  final isSummaryCol = h == 'Total I to VIII' ||
+                      h == 'Total LKG & UKG' ||
+                      h == 'Total' ||
+                      h == 'Grand Total';
 
                   return Container(
-                    width: isLabelCol ? 220 : (isSummaryCol ? 100 : 75),
+                    width: isLabelCol ? 220 : (isSummaryCol ? 96 : 72),
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
                     decoration: BoxDecoration(
                       border: Border(
@@ -579,6 +645,12 @@ class _ClothMaterialRequirementScreenState
             // Section 5: Standard wise Student Strength
             _buildSectionBannerRow('Standard wise Student Strength'),
             ...stmt.studentStrengthRows.map((r) => _buildDataRow(r)),
+
+            // Section 6: Stock on Hand Reconciliation & Net Requirement
+            if (stmt.stockReconciliationRows.isNotEmpty) ...[
+              _buildSectionBannerRow('Stock on Hand Reconciliation & Net Requirement'),
+              ...stmt.stockReconciliationRows.map((r) => _buildDataRow(r)),
+            ],
           ],
         ),
       ),
@@ -609,16 +681,31 @@ class _ClothMaterialRequirementScreenState
   }
 
   Widget _buildDataRow(ClothMaterialRequirementRow r) {
-    final isMeter = r.label.contains('material') ||
+    final isCurrency = r.label.contains('Cost');
+    final isMeter = !isCurrency && (
+        r.label.contains('material') ||
         r.label.contains('Skirt') ||
         r.label.contains('Chudi') ||
-        r.label.contains('Overcoat');
+        r.label.contains('Overcoat') ||
+        r.label.contains('Mtrs') ||
+        r.label.contains('Stock') ||
+        r.label.contains('Procurement') ||
+        (r.label.contains('Buffer') && r.label.contains('Mtrs'))
+    );
 
-    final cells = r.toFormattedCells(isMeters: isMeter);
-    final isBeneficiariesOrTotal = r.isSubtotal || r.isGrandTotal;
+    final cells = r.toFormattedCells(isMeters: isMeter, isCurrency: isCurrency);
+    final isBeneficiariesOrTotal = r.isSubtotal || r.isGrandTotal || r.label.contains('Buffer Allowance');
 
     Color? rowBgColor;
-    if (r.isGrandTotal) {
+    if (r.label.contains('Net Fresh Procurement')) {
+      rowBgColor = const Color(0xFFD1FAE5); // Soft emerald highlight
+    } else if (r.label.contains('Buffer Allowance')) {
+      rowBgColor = const Color(0xFFFFFBEB); // Warm amber tint for buffer
+    } else if (r.label.contains('Total Gross Requirement (With Buffer)')) {
+      rowBgColor = const Color(0xFFF3E8FF); // Soft lavender for gross with buffer
+    } else if (r.label.contains('Stock on Hand')) {
+      rowBgColor = const Color(0xFFEFF6FF); // Light blue tint
+    } else if (r.isGrandTotal) {
       rowBgColor = const Color(0xFFFEF3C7); // Gold highlight
     } else if (r.isSubtotal) {
       rowBgColor = const Color(0xFFF1F5F9); // Subtle subtotal
@@ -629,11 +716,11 @@ class _ClothMaterialRequirementScreenState
       child: Row(
         children: List.generate(cells.length, (idx) {
           final isLabelCol = idx == 0;
-          final isSummaryCol = idx == 9 || idx == 15 || idx == 16;
+          final isSummaryCol = idx == 9 || idx == 12 || idx == 17 || idx == 18;
           final cellText = cells[idx];
 
           return Container(
-            width: isLabelCol ? 220 : (isSummaryCol ? 100 : 75),
+            width: isLabelCol ? 220 : (isSummaryCol ? 96 : 72),
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
             decoration: BoxDecoration(
               border: Border(

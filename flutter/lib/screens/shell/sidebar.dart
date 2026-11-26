@@ -142,6 +142,13 @@ class DesktopSidebar extends StatelessWidget {
                 _buildNavItem(
                   context,
                   nav,
+                  AppTab.warehouseAdministration,
+                  'Warehouse & Zonal Stock',
+                  Icons.warehouse_outlined,
+                ),
+                _buildNavItem(
+                  context,
+                  nav,
                   AppTab.dropdownMasters,
                   'Dropdown Masters',
                   Icons.list_alt_outlined,

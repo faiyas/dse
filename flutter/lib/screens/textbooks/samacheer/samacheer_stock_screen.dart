@@ -112,6 +112,7 @@ class _SamacheerStockScreenState extends State<SamacheerStockScreen> {
     final openingCtrl = TextEditingController(text: item.openingStock.toInt().toString());
     final receivedCtrl = TextEditingController(text: item.receivedStock.toInt().toString());
     final remarksCtrl = TextEditingController(text: item.remarks ?? '');
+    String selectedRegion = item.regionName.isNotEmpty ? item.regionName : 'Puducherry';
 
     showDialog(
       context: context,
@@ -189,6 +190,25 @@ class _SamacheerStockScreenState extends State<SamacheerStockScreen> {
                     onChanged: (_) => setDialogState(() {}),
                   ),
                   const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: selectedRegion,
+                    decoration: const InputDecoration(
+                      labelText: 'Stock Assigned Region',
+                      border: OutlineInputBorder(),
+                      prefixIcon: Icon(Icons.location_on_outlined),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'Puducherry', child: Text('Puducherry')),
+                      DropdownMenuItem(value: 'Karaikal', child: Text('Karaikal')),
+                      DropdownMenuItem(value: 'Mahe', child: Text('Mahe')),
+                      DropdownMenuItem(value: 'Yanam', child: Text('Yanam')),
+                    ],
+                    onChanged: (val) {
+                      if (val != null) setDialogState(() => selectedRegion = val);
+                    },
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: remarksCtrl,
                     decoration: const InputDecoration(
@@ -236,6 +256,7 @@ class _SamacheerStockScreenState extends State<SamacheerStockScreen> {
                     itemId: item.itemId,
                     openingStock: int.tryParse(openingCtrl.text.trim()) ?? 0,
                     receivedStock: int.tryParse(receivedCtrl.text.trim()) ?? 0,
+                    regionName: selectedRegion,
                     remarks: remarksCtrl.text.trim().isEmpty ? null : remarksCtrl.text.trim(),
                   );
                   if (mounted) Navigator.pop(ctx);
@@ -317,7 +338,10 @@ class _SamacheerStockScreenState extends State<SamacheerStockScreen> {
             const SizedBox(height: 14),
             ExcelActionToolbar(
               title: 'Central Warehouse Stock Excel Operations (Samacheer Kalvi)',
-              onGenerateTemplate: () => _excelService.generateWarehouseStockTemplate(schemeType: 'SAMACHEER'),
+              onGenerateTemplate: () => _excelService.generateWarehouseStockTemplate(
+                schemeType: 'SAMACHEER',
+                academicYearId: _activeAyId ?? 1,
+              ),
               onImportExcel: (path) => _excelService.importWarehouseStockFromExcel(
                 filePath: path,
                 schemeType: 'SAMACHEER',
@@ -346,6 +370,19 @@ class _SamacheerStockScreenState extends State<SamacheerStockScreen> {
               headerAction: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      Provider.of<NavigationProvider>(context, listen: false).setTab(AppTab.warehouseAdministration);
+                    },
+                    icon: const Icon(Icons.account_tree_outlined, size: 18),
+                    label: const Text('Zone Head Allocations', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.teal.shade800,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   ElevatedButton.icon(
                     onPressed: () {
                       Provider.of<NavigationProvider>(context, listen: false).setTab(AppTab.samacheerCatalog);

@@ -142,6 +142,7 @@ class _UniformStockScreenState extends State<UniformStockScreen> {
           : item.receivedStock.toString(),
     );
     final remarksCtrl = TextEditingController(text: item.remarks ?? '');
+    String selectedRegion = item.regionName.isNotEmpty ? item.regionName : 'Puducherry';
 
     showDialog(
       context: context,
@@ -267,6 +268,24 @@ class _UniformStockScreenState extends State<UniformStockScreen> {
                       onChanged: (_) => setDialogState(() {}),
                     ),
                     const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: selectedRegion,
+                      decoration: const InputDecoration(
+                        labelText: 'Stock Assigned Region (Deducts in this region only)',
+                        border: OutlineInputBorder(),
+                        prefixIcon: Icon(Icons.location_on_outlined),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'Puducherry', child: Text('Puducherry')),
+                        DropdownMenuItem(value: 'Karaikal', child: Text('Karaikal')),
+                        DropdownMenuItem(value: 'Mahe', child: Text('Mahe')),
+                        DropdownMenuItem(value: 'Yanam', child: Text('Yanam')),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) setDialogState(() => selectedRegion = val);
+                      },
+                    ),
+                    const SizedBox(height: 12),
                     TextField(
                       controller: remarksCtrl,
                       decoration: const InputDecoration(
@@ -332,6 +351,7 @@ class _UniformStockScreenState extends State<UniformStockScreen> {
                     openingStock: op,
                     receivedStock: rec,
                     stockUnit: unitLabel,
+                    regionName: selectedRegion,
                     remarks: remarksCtrl.text.trim(),
                   );
                   if (context.mounted) Navigator.pop(context);
@@ -355,54 +375,34 @@ class _UniformStockScreenState extends State<UniformStockScreen> {
 
     // Garment Aggregates
     double totalGarmentMeters = 0.0;
-    int totalGarmentSets = 0;
-    double totalGarmentOpening = 0.0;
-    double totalGarmentReceived = 0.0;
     double totalGarmentAvailable = 0.0;
     double totalGarmentDistributed = 0.0;
-    double totalGarmentClosing = 0.0;
     for (var g in garments) {
       totalGarmentMeters += g.neededMeters;
-      totalGarmentSets += g.neededSets;
-      totalGarmentOpening += g.openingStock;
-      totalGarmentReceived += g.receivedStock;
       totalGarmentAvailable += g.totalAvailableStock;
       totalGarmentDistributed += g.distributedStock;
-      totalGarmentClosing += g.closingBalance;
     }
     final garmentDeficit = totalGarmentMeters > totalGarmentAvailable ? (totalGarmentMeters - totalGarmentAvailable) : 0.0;
 
     // Shoe Aggregates
     int totalShoeDemand = 0;
-    double totalShoeOpening = 0.0;
-    double totalShoeReceived = 0.0;
     double totalShoeAvailable = 0.0;
     double totalShoeDistributed = 0.0;
-    double totalShoeClosing = 0.0;
     for (var s in shoes) {
       totalShoeDemand += s.neededStock;
-      totalShoeOpening += s.openingStock;
-      totalShoeReceived += s.receivedStock;
       totalShoeAvailable += s.totalAvailableStock;
       totalShoeDistributed += s.distributedStock;
-      totalShoeClosing += s.closingBalance;
     }
     final shoeDeficit = totalShoeDemand > totalShoeAvailable ? (totalShoeDemand - totalShoeAvailable) : 0.0;
 
     // Bag Aggregates
     int totalBagDemand = 0;
-    double totalBagOpening = 0.0;
-    double totalBagReceived = 0.0;
     double totalBagAvailable = 0.0;
     double totalBagDistributed = 0.0;
-    double totalBagClosing = 0.0;
     for (var b in bags) {
       totalBagDemand += b.neededStock;
-      totalBagOpening += b.openingStock;
-      totalBagReceived += b.receivedStock;
       totalBagAvailable += b.totalAvailableStock;
       totalBagDistributed += b.distributedStock;
-      totalBagClosing += b.closingBalance;
     }
     final bagDeficit = totalBagDemand > totalBagAvailable ? (totalBagDemand - totalBagAvailable) : 0.0;
 
@@ -594,7 +594,10 @@ class _UniformStockScreenState extends State<UniformStockScreen> {
       children: [
         ExcelActionToolbar(
           title: 'Central Warehouse Stock Excel Operations (Garments, Shoes & Bags)',
-          onGenerateTemplate: () => _excelService.generateWarehouseStockTemplate(schemeType: 'UNIFORM'),
+          onGenerateTemplate: () => _excelService.generateWarehouseStockTemplate(
+            schemeType: 'UNIFORM',
+            academicYearId: _activeAyId ?? 1,
+          ),
           onImportExcel: (path) => _excelService.importWarehouseStockFromExcel(
             filePath: path,
             schemeType: 'UNIFORM',
@@ -710,6 +713,19 @@ class _UniformStockScreenState extends State<UniformStockScreen> {
       headerAction: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          ElevatedButton.icon(
+            onPressed: () {
+              Provider.of<NavigationProvider>(context, listen: false).setTab(AppTab.warehouseAdministration);
+            },
+            icon: const Icon(Icons.account_tree_outlined, size: 18),
+            label: const Text('Zone Head Allocations', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.teal.shade800,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            ),
+          ),
+          const SizedBox(width: 8),
           ElevatedButton.icon(
             onPressed: () {
               Provider.of<NavigationProvider>(context, listen: false).setTab(AppTab.uniformItems);

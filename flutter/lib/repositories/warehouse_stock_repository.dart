@@ -1,3 +1,4 @@
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../database/database_helper.dart';
 
 class WarehouseStockItemModel {
@@ -13,6 +14,7 @@ class WarehouseStockItemModel {
   final double receivedStock; // inward / received stock in meters (or units)
   final double distributedStock; // dispatched stock in meters (or units)
   final String stockUnit; // 'Meters', 'Pairs', 'Pieces', 'Books', 'Notebooks'
+  final String regionName; // 'Puducherry', 'Karaikal', 'Mahe', 'Yanam'
   final String? remarks;
   final String updatedAt;
 
@@ -29,6 +31,7 @@ class WarehouseStockItemModel {
     required this.receivedStock,
     required this.distributedStock,
     this.stockUnit = 'Meters',
+    this.regionName = 'Puducherry',
     this.remarks,
     required this.updatedAt,
   });
@@ -134,15 +137,19 @@ class WarehouseStockRepository {
         double opening = 0.0;
         double received = 0.0;
         String stockUnit = unit;
+        String regName = 'Puducherry';
         String? remarks;
         String updatedAt = '';
 
         if (entryRes.isNotEmpty) {
+          for (var row in entryRes) {
+            opening += (row['opening_stock'] as num? ?? 0.0).toDouble();
+            received += (row['received_stock'] as num? ?? 0.0).toDouble();
+          }
           final row = entryRes.first;
-          opening = (row['opening_stock'] as num? ?? 0.0).toDouble();
-          received = (row['received_stock'] as num? ?? 0.0).toDouble();
           stockUnit = (row['stock_unit'] as String?) ?? unit;
-          remarks = row['remarks'] as String?;
+          regName = (row['region_name'] as String?) ?? 'Puducherry';
+          remarks = entryRes.map((r) => r['remarks'] as String?).where((r) => r != null && r.isNotEmpty).join('; ');
           updatedAt = (row['updated_at'] as String?) ?? '';
         } else if (prevAyId != null) {
           opening = (await _getPreviousYearClosing(db, prevAyId, schemeType, itemId)).toDouble();
@@ -182,6 +189,7 @@ class WarehouseStockRepository {
           receivedStock: received,
           distributedStock: distributed,
           stockUnit: stockUnit,
+          regionName: regName,
           remarks: remarks,
           updatedAt: updatedAt,
         ));
@@ -218,10 +226,12 @@ class WarehouseStockRepository {
         String updatedAt = '';
 
         if (entryRes.isNotEmpty) {
+          for (var row in entryRes) {
+            opening += (row['opening_stock'] as num? ?? 0).toInt();
+            received += (row['received_stock'] as num? ?? 0).toInt();
+          }
           final row = entryRes.first;
-          opening = (row['opening_stock'] as num? ?? 0).toInt();
-          received = (row['received_stock'] as num? ?? 0).toInt();
-          remarks = row['remarks'] as String?;
+          remarks = entryRes.map((r) => r['remarks'] as String?).where((r) => r != null && r.isNotEmpty).join('; ');
           updatedAt = (row['updated_at'] as String?) ?? '';
         } else if (prevAyId != null) {
           opening = await _getPreviousYearClosing(db, prevAyId, schemeType, itemId);
@@ -285,10 +295,12 @@ class WarehouseStockRepository {
         String updatedAt = '';
 
         if (entryRes.isNotEmpty) {
+          for (var row in entryRes) {
+            opening += (row['opening_stock'] as num? ?? 0).toInt();
+            received += (row['received_stock'] as num? ?? 0).toInt();
+          }
           final row = entryRes.first;
-          opening = (row['opening_stock'] as num? ?? 0).toInt();
-          received = (row['received_stock'] as num? ?? 0).toInt();
-          remarks = row['remarks'] as String?;
+          remarks = entryRes.map((r) => r['remarks'] as String?).where((r) => r != null && r.isNotEmpty).join('; ');
           updatedAt = (row['updated_at'] as String?) ?? '';
         } else if (prevAyId != null) {
           opening = await _getPreviousYearClosing(db, prevAyId, schemeType, itemId);
@@ -333,7 +345,22 @@ class WarehouseStockRepository {
     final trimmed = configuredClasses.trim();
     if (trimmed.isEmpty || trimmed.toLowerCase() == 'all') return true;
     final allowed = trimmed.split(',').map((c) => c.trim().toLowerCase()).toSet();
-    return allowed.contains(className.trim().toLowerCase());
+    final lowerName = className.trim().toLowerCase();
+    if (allowed.contains(lowerName)) return true;
+
+    // Accountancy & Stream aliasing:
+    // If school has 'Class 11' enabled, it covers 'Class 11 (Acc)' / 'XI (Acc)'
+    if ((lowerName.contains('11 (acc)') || lowerName.contains('xi (acc)')) &&
+        (allowed.contains('class 11') || allowed.contains('11') || allowed.contains('xi'))) {
+      return true;
+    }
+    // If school has 'Class 12' enabled, it covers 'Class 12 (Acc)' / 'XII (Acc)'
+    if ((lowerName.contains('12 (acc)') || lowerName.contains('xii (acc)')) &&
+        (allowed.contains('class 12') || allowed.contains('12') || allowed.contains('xii'))) {
+      return true;
+    }
+
+    return false;
   }
 
   Future<int> _calculateUniformItemNeeded(
@@ -371,6 +398,8 @@ class WarehouseStockRepository {
     int totalBoys = 0;
     int totalGirls = 0;
     int totalSeniorGirls = 0;
+    int elementaryBoys = 0;
+    int elementaryGirls = 0;
 
     for (var r in rows) {
       final className = r['class_name'] as String? ?? '';
@@ -386,21 +415,39 @@ class WarehouseStockRepository {
       if (displayOrder >= 8) {
         totalSeniorGirls += g;
       }
+      final cNameLower = className.toLowerCase().trim();
+      final isElementary = (displayOrder >= 1 &&
+          displayOrder <= 8 &&
+          cNameLower.startsWith('class') &&
+          !cNameLower.contains('9') &&
+          !cNameLower.contains('10') &&
+          !cNameLower.contains('11') &&
+          !cNameLower.contains('12'));
+      if (isElementary) {
+        elementaryBoys += b;
+        elementaryGirls += g;
+      }
     }
 
-    // For Shoes: 1 pair per student beneficiary in enabled classes
+    // For Shoes: 1 pair per student beneficiary in enabled elementary classes (Classes I to VIII)
+    // For Shoes: 1 pair per student beneficiary in uniform-enabled classes
     if (typeLower == 'shoe') {
       if (codeUpper.contains('BOY') || nameUpper.contains('BOY')) {
+        return elementaryBoys;
         return totalBoys;
       } else if (codeUpper.contains('GIRL') || nameUpper.contains('GIRL')) {
+        return elementaryGirls;
         return totalGirls;
       } else {
+        return elementaryBoys + elementaryGirls;
         return totalBoys + totalGirls;
       }
     }
 
-    // For Bags: 1 piece per student beneficiary in enabled classes
+    // For Bags: 1 piece per student beneficiary in enabled elementary classes (Classes I to VIII)
+    // For Bags: 1 piece per student beneficiary in uniform-enabled classes
     if (typeLower == 'bag') {
+      return elementaryBoys + elementaryGirls;
       return totalBoys + totalGirls;
     }
 
@@ -444,9 +491,10 @@ class WarehouseStockRepository {
         final gender = r['gender'] as String? ?? 'All';
         final meter = (r['meter'] as num? ?? 0.0).toDouble();
 
-        if (gender == 'Boys') {
+        final gLower = gender.toLowerCase().trim();
+        if (gLower == 'boys') {
           totalConfiguredM += b * meter * 2;
-        } else if (gender == 'Girls') {
+        } else if (gLower == 'girls') {
           totalConfiguredM += g * meter * 2;
         } else {
           totalConfiguredM += (b + g) * meter * 2;
@@ -508,53 +556,53 @@ class WarehouseStockRepository {
         where: 'textbook_id = ?',
         whereArgs: [textbookId],
       );
-      final configuredClassIds = configRows.map((c) => c['class_level_id'] as int).toSet();
+      final configuredClassIds = <int>{
+        for (var c in configRows)
+          if (c['class_level_id'] != null) (c['class_level_id'] as num).toInt()
+      };
       if (classLevelId != null) configuredClassIds.add(classLevelId);
 
       final classLevels = await db.query('class_levels');
       final Map<int, String> classIdToName = {
         for (var cl in classLevels) cl['id'] as int: cl['name'] as String
       };
+      final appTokens = appClasses.split(',').map((c) => c.trim().toLowerCase()).where((c) => c.isNotEmpty).toSet();
       for (var cl in classLevels) {
-        final cName = cl['name'] as String;
-        if (appClasses.toLowerCase().contains(cName.toLowerCase())) {
+        final cName = (cl['name'] as String).toLowerCase();
+        if (appTokens.contains(cName)) {
           configuredClassIds.add(cl['id'] as int);
         }
       }
 
-      final schools = await db.rawQuery('''
-        SELECT s.id, sbs.$classesCol as target_classes
-        FROM schools s
-        LEFT JOIN school_benefit_settings sbs ON s.id = sbs.school_id
-        WHERE s.status = 'Active' AND COALESCE(sbs.$enabledCol, 1) = 1
-      ''');
-
       int totalNeeded = 0;
 
-      for (var s in schools) {
-        final schoolId = s['id'] as int;
-        final targetClasses = s['target_classes'] as String?;
+      if (configuredClassIds.isNotEmpty) {
+        final placeholders = List.filled(configuredClassIds.length, '?').join(',');
+        final rows = await db.rawQuery('''
+          SELECT sc.boys_count, sc.girls_count, cl.name as class_name, sbs.$classesCol as target_classes
+          FROM $studentTable sc
+          JOIN schools s ON sc.school_id = s.id
+          LEFT JOIN school_benefit_settings sbs ON s.id = sbs.school_id
+          JOIN class_levels cl ON sc.class_level_id = cl.id
+          WHERE sc.academic_year_id = ?
+            AND s.status = 'Active'
+            AND COALESCE(sbs.$enabledCol, 1) = 1
+            AND sc.class_level_id IN ($placeholders)
+        ''', [academicYearId, ...configuredClassIds]);
 
-        for (var cId in configuredClassIds) {
-          final cName = classIdToName[cId] ?? '';
+        for (var r in rows) {
+          final cName = r['class_name'] as String? ?? '';
+          final targetClasses = r['target_classes'] as String?;
           if (!_isClassEnabled(targetClasses, cName)) continue;
 
-          if (isElec) {
-            if (cName.contains('11') && !cName.contains('12')) {
-              totalNeeded += (c11 > 0 ? c11 : (c11 + c12));
-            } else if (cName.contains('12') && !cName.contains('11')) {
-              totalNeeded += (c12 > 0 ? c12 : (c11 + c12));
-            } else {
-              totalNeeded += (c11 + c12);
-            }
-          } else {
-            final scRes = await db.rawQuery('''
-              SELECT COALESCE(SUM(boys_count + girls_count), 0) as total
-              FROM $studentTable
-              WHERE school_id = ? AND academic_year_id = ? AND class_level_id = ?
-            ''', [schoolId, academicYearId, cId]);
-            totalNeeded += (scRes.first['total'] as num? ?? 0).toInt();
-          }
+          final b = (r['boys_count'] as num? ?? 0).toInt();
+          final g = (r['girls_count'] as num? ?? 0).toInt();
+          totalNeeded += (b + g);
+        }
+
+        // For elective subjects with explicit manual allocations
+        if (isElec && (c11 > 0 || c12 > 0) && totalNeeded == 0) {
+          totalNeeded = c11 + c12;
         }
       }
 
@@ -578,7 +626,9 @@ class WarehouseStockRepository {
     }
 
     final nbRes = await db.rawQuery('''
-      SELECT nb.class_level_id, nb.type, cl.name as class_name
+      SELECT nb.class_level_id, nb.type, nb.applicable_classes, nb.is_elective,
+             nb.class_11_count, nb.class_11_acc_count, nb.class_12_count, nb.class_12_acc_count,
+             cl.name as class_name
       FROM notebook_items nb
       LEFT JOIN class_levels cl ON nb.class_level_id = cl.id
       WHERE nb.id = ?
@@ -587,23 +637,49 @@ class WarehouseStockRepository {
     if (nbRes.isNotEmpty) {
       final classLevelId = nbRes.first['class_level_id'] as int?;
       final className = nbRes.first['class_name'] as String? ?? '';
+      final appClasses = nbRes.first['applicable_classes'] as String? ?? className;
       final type = (nbRes.first['type'] as String? ?? '').toLowerCase();
       final isCursive = type.contains('cursive');
+      final isElec = (nbRes.first['is_elective'] as int? ?? 0) == 1;
       final enabledCol = isCursive ? 'cursive_notebook_enabled' : 'exercise_notebook_enabled';
       final classesCol = isCursive ? 'cursive_notebook_classes' : 'exercise_notebook_classes';
 
-      if (classLevelId != null) {
+      final configRows = await db.query(
+        'notebook_configurations',
+        where: 'notebook_item_id = ?',
+        whereArgs: [notebookId],
+      );
+      final Set<int> configuredClassIds = <int>{
+        for (var c in configRows)
+          if (c['class_level_id'] != null) (c['class_level_id'] as num).toInt()
+      };
+      if (classLevelId != null) configuredClassIds.add(classLevelId);
+
+      // If elective with counts, sum them up as needed demand
+      final c11 = (nbRes.first['class_11_count'] as num? ?? 0).toInt();
+      final c11Acc = (nbRes.first['class_11_acc_count'] as num? ?? 0).toInt();
+      final c12 = (nbRes.first['class_12_count'] as num? ?? 0).toInt();
+      final c12Acc = (nbRes.first['class_12_acc_count'] as num? ?? 0).toInt();
+      final electiveTotal = c11 + c11Acc + c12 + c12Acc;
+      if (isElec && electiveTotal > 0) {
+        return electiveTotal;
+      }
+
+      if (configuredClassIds.isNotEmpty) {
+        final placeholders = List.filled(configuredClassIds.length, '?').join(',');
         final rows = await db.rawQuery('''
-          SELECT sc.boys_count, sc.girls_count, sbs.$classesCol as target_classes
+          SELECT sc.boys_count, sc.girls_count, cl.name as c_name, sbs.$classesCol as target_classes
           FROM $studentTable sc
           JOIN school_benefit_settings sbs ON sc.school_id = sbs.school_id
-          WHERE sc.academic_year_id = ? AND sc.class_level_id = ? AND COALESCE(sbs.$enabledCol, 1) = 1
-        ''', [academicYearId, classLevelId]);
+          JOIN class_levels cl ON sc.class_level_id = cl.id
+          WHERE sc.academic_year_id = ? AND sc.class_level_id IN ($placeholders) AND COALESCE(sbs.$enabledCol, 1) = 1
+        ''', [academicYearId, ...configuredClassIds]);
 
         int total = 0;
         for (var r in rows) {
           final tClasses = r['target_classes'] as String?;
-          if (!_isClassEnabled(tClasses, className)) continue;
+          final cName = r['c_name'] as String? ?? '';
+          if (!_isClassEnabled(tClasses, cName)) continue;
 
           final b = (r['boys_count'] as num? ?? 0).toInt();
           final g = (r['girls_count'] as num? ?? 0).toInt();
@@ -678,6 +754,8 @@ class WarehouseStockRepository {
             int schoolBoys = 0;
             int schoolGirls = 0;
             int schoolSeniorGirls = 0;
+            int elemBoys = 0;
+            int elemGirls = 0;
 
             for (var sc in scRows) {
               final cName = sc['class_name'] as String? ?? '';
@@ -692,9 +770,22 @@ class WarehouseStockRepository {
               if (dOrder >= 8) {
                 schoolSeniorGirls += g;
               }
+              final scNameLower = cName.toLowerCase().trim();
+              final isElementary = (dOrder >= 1 &&
+                  dOrder <= 8 &&
+                  scNameLower.startsWith('class') &&
+                  !scNameLower.contains('9') &&
+                  !scNameLower.contains('10') &&
+                  !scNameLower.contains('11') &&
+                  !scNameLower.contains('12'));
+              if (isElementary) {
+                elemBoys += b;
+                elemGirls += g;
+              }
             }
 
             final schoolTotal = schoolBoys + schoolGirls;
+            final elemTotal = elemBoys + elemGirls;
 
             if (schoolTotal == 0 && distributed == 0) {
               continue;
@@ -702,13 +793,17 @@ class WarehouseStockRepository {
 
             if (typeLower == 'shoe') {
               if (codeUpper.contains('BOY') || nameUpper.contains('BOY')) {
+                needed = elemBoys;
                 needed = schoolBoys;
               } else if (codeUpper.contains('GIRL') || nameUpper.contains('GIRL')) {
+                needed = elemGirls;
                 needed = schoolGirls;
               } else {
+                needed = elemTotal;
                 needed = schoolTotal;
               }
             } else if (typeLower == 'bag') {
+              needed = elemTotal;
               needed = schoolTotal;
             } else {
               if (codeUpper.contains('SHIRT') || nameUpper.contains('SHIRT')) {
@@ -744,9 +839,10 @@ class WarehouseStockRepository {
                   final gender = cfg['gender'] as String? ?? 'All';
                   final meter = (cfg['meter'] as num? ?? 0.0).toDouble();
 
-                  if (gender == 'Boys') {
+                  final gLower = gender.toLowerCase().trim();
+                  if (gLower == 'boys') {
                     schoolM += b * meter * 2;
-                  } else if (gender == 'Girls') {
+                  } else if (gLower == 'girls') {
                     schoolM += g * meter * 2;
                   } else {
                     schoolM += (b + g) * meter * 2;
@@ -804,16 +900,20 @@ class WarehouseStockRepository {
           where: 'textbook_id = ?',
           whereArgs: [itemId],
         );
-        final configuredClassIds = configRows.map((c) => c['class_level_id'] as int).toSet();
+        final configuredClassIds = <int>{
+          for (var c in configRows)
+            if (c['class_level_id'] != null) (c['class_level_id'] as num).toInt()
+        };
         if (classLevelId != null) configuredClassIds.add(classLevelId);
 
         final classLevels = await db.query('class_levels');
         final Map<int, String> classIdToName = {
           for (var cl in classLevels) cl['id'] as int: cl['name'] as String
         };
+        final appTokens = appClasses.split(',').map((c) => c.trim().toLowerCase()).where((c) => c.isNotEmpty).toSet();
         for (var cl in classLevels) {
-          final cName = cl['name'] as String;
-          if (appClasses.toLowerCase().contains(cName.toLowerCase())) {
+          final cName = (cl['name'] as String).toLowerCase();
+          if (appTokens.contains(cName)) {
             configuredClassIds.add(cl['id'] as int);
           }
         }
@@ -859,7 +959,7 @@ class WarehouseStockRepository {
               final cName = classIdToName[cId] ?? '';
               if (!_isClassEnabled(targetClasses, cName)) continue;
 
-              if (isElec) {
+              if (isElec && (c11 > 0 || c12 > 0)) {
                 if (cName.contains('11') && !cName.contains('12')) {
                   needed += (c11 > 0 ? c11 : (c11 + c12));
                 } else if (cName.contains('12') && !cName.contains('11')) {
@@ -868,11 +968,13 @@ class WarehouseStockRepository {
                   needed += (c11 + c12);
                 }
               } else {
+                final censusClassIds = <int>[cId];
+                final placeholders = List.filled(censusClassIds.length, '?').join(',');
                 final scRes = await db.rawQuery('''
                   SELECT COALESCE(SUM(boys_count + girls_count), 0) as total
                   FROM $studentTable
-                  WHERE school_id = ? AND academic_year_id = ? AND class_level_id = ?
-                ''', [sId, academicYearId, cId]);
+                  WHERE school_id = ? AND academic_year_id = ? AND class_level_id IN ($placeholders)
+                ''', [sId, academicYearId, ...censusClassIds]);
                 needed += (scRes.first['total'] as num? ?? 0).toInt();
               }
             }
@@ -937,7 +1039,9 @@ class WarehouseStockRepository {
           }
 
           if (needed == 0 && schemeEnabled && classAllowed && classLevelId != null) {
-            final scRes = await db.rawQuery('SELECT COALESCE(SUM(boys_count + girls_count), 0) as total FROM $studentTable WHERE school_id = ? AND academic_year_id = ? AND class_level_id = ?', [sId, academicYearId, classLevelId]);
+            final censusClassIds = <int>[classLevelId];
+            final placeholders = List.filled(censusClassIds.length, '?').join(',');
+            final scRes = await db.rawQuery('SELECT COALESCE(SUM(boys_count + girls_count), 0) as total FROM $studentTable WHERE school_id = ? AND academic_year_id = ? AND class_level_id IN ($placeholders)', [sId, academicYearId, ...censusClassIds]);
             needed = (scRes.first['total'] as num? ?? 0).toInt();
           }
 
@@ -1012,6 +1116,8 @@ class WarehouseStockRepository {
     required num openingStock,
     required num receivedStock,
     String stockUnit = 'Meters',
+    String regionName = 'Puducherry',
+    int regionId = 1,
     String? remarks,
   }) async {
     await _dbHelper.ensureWarehouseStockSchemaPublic();
@@ -1020,8 +1126,8 @@ class WarehouseStockRepository {
 
     final exist = await db.query(
       'warehouse_stock_entries',
-      where: 'academic_year_id = ? AND scheme_type = ? AND item_id = ?',
-      whereArgs: [academicYearId, schemeType, itemId],
+      where: 'academic_year_id = ? AND scheme_type = ? AND item_id = ? AND LOWER(TRIM(region_name)) = LOWER(TRIM(?))',
+      whereArgs: [academicYearId, schemeType, itemId, regionName],
     );
 
     if (exist.isNotEmpty) {
@@ -1031,6 +1137,8 @@ class WarehouseStockRepository {
           'opening_stock': openingStock,
           'received_stock': receivedStock,
           'stock_unit': stockUnit,
+          'region_name': regionName,
+          'region_id': regionId,
           'remarks': remarks,
           'updated_at': now,
         },
@@ -1038,20 +1146,33 @@ class WarehouseStockRepository {
         whereArgs: [exist.first['id']],
       );
     } else {
-      await db.insert('warehouse_stock_entries', {
-        'academic_year_id': academicYearId,
-        'scheme_type': schemeType,
-        'item_id': itemId,
-        'opening_stock': openingStock,
-        'received_stock': receivedStock,
-        'stock_unit': stockUnit,
-        'remarks': remarks,
-        'updated_at': now,
-      });
+      await db.insert(
+        'warehouse_stock_entries',
+        {
+          'academic_year_id': academicYearId,
+          'scheme_type': schemeType,
+          'item_id': itemId,
+          'opening_stock': openingStock,
+          'received_stock': receivedStock,
+          'stock_unit': stockUnit,
+          'region_name': regionName,
+          'region_id': regionId,
+          'remarks': remarks,
+          'updated_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
     }
 
-    // Also sync the total_stock column in the catalog table for compatibility
-    final totalStock = (openingStock + receivedStock).round();
+    // Also sync the total_stock column in the catalog table for compatibility (sum of opening + received across all regions)
+    final sumRes = await db.rawQuery('''
+      SELECT SUM(opening_stock + received_stock) as total_stock
+      FROM warehouse_stock_entries
+      WHERE academic_year_id = ? AND scheme_type = ? AND item_id = ?
+    ''', [academicYearId, schemeType, itemId]);
+    final totalStock = sumRes.isNotEmpty && sumRes.first['total_stock'] != null
+        ? (sumRes.first['total_stock'] as num).round()
+        : (openingStock + receivedStock).round();
     if (schemeType == 'UNIFORM') {
       try {
         await db.update('uniform_items', {'total_stock': totalStock}, where: 'id = ?', whereArgs: [itemId]);
