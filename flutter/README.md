@@ -4,7 +4,7 @@
 [![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart)](https://dart.dev)
 [![Database](https://img.shields.io/badge/Database-SQLite%20(FFI)-003B57?logo=sqlite)](https://sqlite.org)
 [![Tests](https://img.shields.io/badge/Tests-All%20Suites%20Passing-44CC11)](test)
-[![License](https://img.shields.io/badge/Government-Directorate%20of%20School%20Education%2C%20Puducherry-002147)](https://schooledn.py.gov.in)
+[![License](https://img.shields.io/badge/Copyright-1103TECHSTUDIOS-002147)](#8-copyright--ownership)
 
 > **Official Software Platform for the Directorate of School Education (DSE), Government of Puducherry.**  
 > An end-to-end multi-tier procurement, student census aggregation, inventory control, and statutory government sanction automation system for **Uniforms**, **Textbooks (NCERT & Samacheer)**, **Notebooks (Exercise & Cursive)**, **Footwear (Shoes)**, **School Bags**, and **Stitching Subsidies**.
@@ -39,7 +39,7 @@
 - [5. Setup & Installation](#5-setup--installation)
 - [6. Running Automated Tests](#6-running-automated-tests)
 - [7. Git Repository Synchronization & Push](#7-git-repository-synchronization--push)
-- [8. Directorate Information & Contact](#8-directorate-information--contact)
+- [8. Copyright & Ownership](#8-copyright--ownership)
 
 ---
 
@@ -472,10 +472,6 @@ git push origin main
 
 ---
 
-## 8. Directorate Information & Contact
+## 8. Copyright & Ownership
 
-**Directorate of School Education (DSE)**  
-Government of Puducherry  
-Perunthalaivar Kamarajar Centenary Educational Complex,  
-Anna Nagar, Puducherry - 605 005.  
-Official Website: [https://schooledn.py.gov.in](https://schooledn.py.gov.in)
+All rights reserved to **1103TECHSTUDIOS**.
