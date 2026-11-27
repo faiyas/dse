@@ -25,8 +25,18 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
     'Shoes & Bags',
   ];
 
+  // Filters
   String _selectedRegion = 'All Regions';
   final List<String> _regions = ['All Regions', 'Puducherry', 'Karaikal', 'Mahe', 'Yanam'];
+
+  String _selectedZone = 'All Zones';
+  List<String> _availableZones = ['All Zones'];
+
+  String _selectedClass = 'All Classes';
+  List<String> _availableClasses = ['All Classes'];
+
+  String _selectedSubject = 'All Subjects';
+  List<String> _availableSubjects = ['All Subjects'];
 
   String _searchQuery = '';
   bool _isLoading = false;
@@ -39,11 +49,11 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
     _tabController = TabController(length: _schemes.length, vsync: this);
     _tabController.addListener(() {
       if (!_tabController.indexIsChanging) {
-        _loadData();
+        _resetFiltersAndLoad();
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadData();
+      _resetFiltersAndLoad();
     });
   }
 
@@ -58,6 +68,42 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
     return ayProv.activeYearId ?? 1;
   }
 
+  String get _activeAyName {
+    final ayProv = Provider.of<AcademicYearProvider>(context, listen: false);
+    return ayProv.activeYear?.name ?? '2027-2028';
+  }
+
+  Future<void> _resetFiltersAndLoad() async {
+    _selectedZone = 'All Zones';
+    _selectedClass = 'All Classes';
+    _selectedSubject = 'All Subjects';
+    await _loadFilterOptions();
+    await _loadData();
+  }
+
+  Future<void> _loadFilterOptions() async {
+    final currentScheme = _schemes[_tabController.index];
+    try {
+      final classes = await _godownService.getDistinctClasses(_activeAyId, schemeType: currentScheme);
+      final subjects = await _godownService.getDistinctSubjects(_activeAyId, schemeType: currentScheme);
+      final zones = await _godownService.getDistinctZones(
+        _activeAyId,
+        regionName: _selectedRegion == 'All Regions' ? null : _selectedRegion,
+      );
+
+      if (mounted) {
+        setState(() {
+          _availableClasses = ['All Classes', ...classes];
+          _availableSubjects = ['All Subjects', ...subjects];
+          _availableZones = ['All Zones', ...zones];
+          if (!_availableClasses.contains(_selectedClass)) _selectedClass = 'All Classes';
+          if (!_availableSubjects.contains(_selectedSubject)) _selectedSubject = 'All Subjects';
+          if (!_availableZones.contains(_selectedZone)) _selectedZone = 'All Zones';
+        });
+      }
+    } catch (_) {}
+  }
+
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
     final currentScheme = _schemes[_tabController.index];
@@ -66,6 +112,9 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
         _activeAyId,
         schemeType: currentScheme,
         regionName: _selectedRegion == 'All Regions' ? null : _selectedRegion,
+        zoneName: _selectedZone == 'All Zones' ? null : _selectedZone,
+        className: _selectedClass == 'All Classes' ? null : _selectedClass,
+        subject: _selectedSubject == 'All Subjects' ? null : _selectedSubject,
         searchQuery: _searchQuery,
       );
 
@@ -73,6 +122,10 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
         _activeAyId,
         schemeType: currentScheme,
         regionName: _selectedRegion == 'All Regions' ? null : _selectedRegion,
+        zoneName: _selectedZone == 'All Zones' ? null : _selectedZone,
+        className: _selectedClass == 'All Classes' ? null : _selectedClass,
+        subject: _selectedSubject == 'All Subjects' ? null : _selectedSubject,
+        searchQuery: _searchQuery,
       );
 
       setState(() {
@@ -94,17 +147,17 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Contingency Buffer successfully synchronized from statutory reports!'),
+            content: Text('Report Buffer successfully synchronized from $_activeAyName statutory reports!'),
             backgroundColor: Colors.green.shade700,
           ),
         );
       }
-      await _loadData();
+      await _resetFiltersAndLoad();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error syncing buffer: $e'),
+            content: Text('Error syncing report buffer: $e'),
             backgroundColor: Colors.red.shade700,
           ),
         );
@@ -114,8 +167,74 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
     }
   }
 
-  void _showEnterBufferDialog(DirectorateGodownStock stock) {
-    final bufferCtrl = TextEditingController(text: stock.sanctionedBufferQty.toStringAsFixed(0));
+  Future<void> _exportToExcel() async {
+    final currentScheme = _schemes[_tabController.index];
+    try {
+      final filePath = await _godownService.exportGodownStockToExcel(
+        academicYearId: _activeAyId,
+        academicYearName: _activeAyName,
+        schemeType: currentScheme,
+        regionName: _selectedRegion == 'All Regions' ? null : _selectedRegion,
+        zoneName: _selectedZone == 'All Zones' ? null : _selectedZone,
+        className: _selectedClass == 'All Classes' ? null : _selectedClass,
+        subject: _selectedSubject == 'All Subjects' ? null : _selectedSubject,
+        searchQuery: _searchQuery,
+      );
+
+      if (filePath != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Excel exported successfully: $filePath'),
+            backgroundColor: Colors.green.shade700,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Export error: $e'), backgroundColor: Colors.red.shade700),
+        );
+      }
+    }
+  }
+
+  Future<void> _importFromExcel() async {
+    try {
+      final result = await _godownService.importGodownStockFromExcel(
+        academicYearId: _activeAyId,
+      );
+
+      if (mounted) {
+        if (result.rowsUpdated > 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Successfully updated ${result.rowsUpdated} items from Excel!'),
+              backgroundColor: Colors.green.shade700,
+            ),
+          );
+          await _loadData();
+        } else if (result.errorMessages.isNotEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Import notice: ${result.errorMessages.first}'),
+              backgroundColor: Colors.orange.shade800,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Import failed: $e'), backgroundColor: Colors.red.shade700),
+        );
+      }
+    }
+  }
+
+  void _showAddManualStockDialog(DirectorateGodownStock stock) {
+    final manualCtrl = TextEditingController(
+      text: stock.manualAdditionQty > 0 ? stock.manualAdditionQty.toStringAsFixed(0) : '',
+    );
     final notesCtrl = TextEditingController(text: stock.notes ?? '');
 
     showDialog(
@@ -124,42 +243,57 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Row(
           children: [
-            Icon(Icons.edit_note, color: AppTheme.primaryNavy),
+            const Icon(Icons.add_circle_outline, color: Colors.blue),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Enter Directorate Buffer: ${stock.itemCode}',
+                'Manual Directorate Excess Stock: ${stock.itemCode}',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
           ],
         ),
         content: SizedBox(
-          width: 440,
+          width: 460,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Specification: ${stock.itemName}', style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
-              Text('Region: ${stock.regionName}', style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
-              const Divider(height: 24),
-              TextField(
-                controller: bufferCtrl,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: 'Sanctioned Buffer Quantity *',
-                  hintText: 'Enter buffer count',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  prefixIcon: const Icon(Icons.inventory_outlined),
+              Text('Standard: ${stock.className ?? "-"} • Subject: ${stock.subject ?? "-"} • Region: ${stock.regionName}', style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
+              const Divider(height: 20),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Report Buffer (From Statutory Report):', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    Text('${stock.reportBufferQty.toStringAsFixed(0)} units', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primaryNavy)),
+                  ],
                 ),
               ),
               const SizedBox(height: 16),
               TextField(
+                controller: manualCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Manual Excess Addition Qty *',
+                  hintText: 'Enter additional surplus/excess received in Godown',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  prefixIcon: const Icon(Icons.add_box_outlined),
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
                 controller: notesCtrl,
                 maxLines: 2,
                 decoration: InputDecoration(
-                  labelText: 'Justification / Additional Notes',
-                  hintText: 'e.g. Directorate contingency reserve allocation',
+                  labelText: 'Remarks / Memo Reference',
+                  hintText: 'e.g. Surplus print run received from Government Press',
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                   prefixIcon: const Icon(Icons.note_alt_outlined),
                 ),
@@ -178,19 +312,19 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
               foregroundColor: Colors.white,
             ),
             icon: const Icon(Icons.save, size: 16),
-            label: const Text('Save Buffer'),
+            label: const Text('Save Manual Excess'),
             onPressed: () async {
-              final val = double.tryParse(bufferCtrl.text.trim());
+              final val = double.tryParse(manualCtrl.text.trim());
               if (val == null || val < 0) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Please enter a valid positive buffer quantity')),
+                  const SnackBar(content: Text('Please enter a valid positive quantity')),
                 );
                 return;
               }
               Navigator.pop(ctx);
-              await _godownService.updateManualBuffer(
+              await _godownService.updateManualAddition(
                 stockId: stock.id!,
-                manualBufferQty: val,
+                manualAdditionQty: val,
                 notes: notesCtrl.text.trim().isEmpty ? null : notesCtrl.text.trim(),
               );
               _loadData();
@@ -490,36 +624,53 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Directorate Godown (Buffer Reserve Management)',
+                        'Directorate Godown (Directorate Excess Stock)',
                         style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.primaryNavy),
                       ),
                       Text(
-                        'Dedicated central contingency reserve • Separate from Central Warehouse stock • Mid-year ad-hoc issuance ledger',
+                        'Central Directorate Contingency Reserve • Separate from Central Warehouse stock • Mid-year ad-hoc issuance ledger',
                         style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                       ),
                     ],
                   ),
                 ],
               ),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.teal.shade700,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                     ),
-                    icon: const Icon(Icons.sync, size: 16),
-                    label: const Text('Sync Buffer from Reports'),
+                    icon: const Icon(Icons.sync, size: 15),
+                    label: const Text('Sync from Reports', style: TextStyle(fontSize: 12)),
                     onPressed: _syncBufferFromReports,
                   ),
-                  const SizedBox(width: 10),
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                     ),
-                    icon: const Icon(Icons.refresh, size: 16),
-                    label: const Text('Refresh'),
+                    icon: const Icon(Icons.download, size: 15, color: Colors.green),
+                    label: const Text('Export Excel', style: TextStyle(fontSize: 12, color: Colors.green)),
+                    onPressed: _exportToExcel,
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    ),
+                    icon: const Icon(Icons.upload, size: 15, color: Colors.blue),
+                    label: const Text('Import Excel', style: TextStyle(fontSize: 12, color: Colors.blue)),
+                    onPressed: _importFromExcel,
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    ),
+                    icon: const Icon(Icons.refresh, size: 15),
+                    label: const Text('Refresh', style: TextStyle(fontSize: 12)),
                     onPressed: _loadData,
                   ),
                 ],
@@ -545,7 +696,8 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
     final sum = _summary ??
         DirectorateGodownSummary(
           totalPreviousStock: 0,
-          totalSanctionedBuffer: 0,
+          totalReportBuffer: 0,
+          totalManualAddition: 0,
           totalAvailable: 0,
           totalIssued: 0,
           currentBalance: 0,
@@ -554,18 +706,20 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cardWidth = (constraints.maxWidth - (12 * 4)) / 5;
+        final cardWidth = (constraints.maxWidth - (10 * 5)) / 6;
         return Row(
           children: [
-            _buildKpiCard('PREVIOUS GODOWN STOCK', sum.totalPreviousStock, Colors.purple, 'Carried over from past year', cardWidth),
-            const SizedBox(width: 12),
-            _buildKpiCard('SANCTIONED BUFFER', sum.totalSanctionedBuffer, Colors.blue, 'Report Buffer / Manual Entry', cardWidth),
-            const SizedBox(width: 12),
-            _buildKpiCard('TOTAL AVAILABLE', sum.totalAvailable, Colors.indigo, 'Previous + Sanctioned Buffer', cardWidth),
-            const SizedBox(width: 12),
+            _buildKpiCard('PREVIOUS STOCK', sum.totalPreviousStock, Colors.purple, 'Carried over from past year', cardWidth),
+            const SizedBox(width: 10),
+            _buildKpiCard('REPORT BUFFER', sum.totalReportBuffer, Colors.blue, '$_activeAyName Statutory Report', cardWidth),
+            const SizedBox(width: 10),
+            _buildKpiCard('MANUAL ADDITION', sum.totalManualAddition, Colors.teal, 'Directorate Extra Surplus', cardWidth),
+            const SizedBox(width: 10),
+            _buildKpiCard('TOTAL AVAILABLE', sum.totalAvailable, Colors.indigo, 'Previous + Report + Manual', cardWidth),
+            const SizedBox(width: 10),
             _buildKpiCard('ISSUED / CONSUMED', sum.totalIssued, Colors.orange, 'Mid-year ad-hoc fulfillment', cardWidth),
-            const SizedBox(width: 12),
-            _buildKpiCard('CURRENT BALANCE', sum.currentBalance, Colors.green, 'Available in Directorate Godown', cardWidth),
+            const SizedBox(width: 10),
+            _buildKpiCard('CURRENT BALANCE', sum.currentBalance, Colors.green, 'Net stock in Godown', cardWidth),
           ],
         );
       },
@@ -575,7 +729,7 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
   Widget _buildKpiCard(String title, double value, MaterialColor color, String subtitle, double width) {
     return Container(
       width: width,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(10),
@@ -587,14 +741,14 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: TextStyle(color: color.shade800, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
+          Text(title, style: TextStyle(color: color.shade800, fontSize: 10.5, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
           const SizedBox(height: 6),
           Text(
             value.toStringAsFixed(0),
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color.shade900),
+            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: color.shade900),
           ),
-          const SizedBox(height: 4),
-          Text(subtitle, style: TextStyle(color: Colors.grey.shade500, fontSize: 10), overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 3),
+          Text(subtitle, style: TextStyle(color: Colors.grey.shade500, fontSize: 9.5), overflow: TextOverflow.ellipsis),
         ],
       ),
     );
@@ -602,22 +756,26 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
 
   Widget _buildFilterBar() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.grey.shade200),
       ),
-      child: Row(
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 10,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Expanded(
-            flex: 2,
+          // Search Bar
+          SizedBox(
+            width: 260,
             child: TextField(
               decoration: InputDecoration(
-                hintText: 'Search by item code or description...',
-                prefixIcon: const Icon(Icons.search, size: 20),
+                hintText: 'Search code, name, subject...',
+                prefixIcon: const Icon(Icons.search, size: 18),
                 isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
               ),
               onChanged: (v) {
@@ -626,24 +784,90 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
               },
             ),
           ),
-          const SizedBox(width: 16),
-          Row(
-            children: _regions.map((reg) {
-              final isSel = _selectedRegion == reg;
-              return Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: FilterChip(
-                  label: Text(reg, style: TextStyle(fontSize: 12, color: isSel ? Colors.white : Colors.black87)),
-                  selected: isSel,
-                  selectedColor: AppTheme.primaryNavy,
-                  backgroundColor: Colors.grey.shade100,
-                  onSelected: (val) {
-                    setState(() => _selectedRegion = reg);
-                    _loadData();
-                  },
-                ),
-              );
-            }).toList(),
+
+          // Region Dropdown
+          SizedBox(
+            width: 140,
+            child: DropdownButtonFormField<String>(
+              value: _selectedRegion,
+              isDense: true,
+              decoration: InputDecoration(
+                labelText: 'Region',
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              items: _regions.map((r) => DropdownMenuItem(value: r, child: Text(r, style: const TextStyle(fontSize: 12)))).toList(),
+              onChanged: (val) {
+                if (val != null) {
+                  setState(() => _selectedRegion = val);
+                  _loadFilterOptions();
+                  _loadData();
+                }
+              },
+            ),
+          ),
+
+          // Zone Dropdown
+          SizedBox(
+            width: 140,
+            child: DropdownButtonFormField<String>(
+              value: _selectedZone,
+              isDense: true,
+              decoration: InputDecoration(
+                labelText: 'Zone',
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              items: _availableZones.map((z) => DropdownMenuItem(value: z, child: Text(z, style: const TextStyle(fontSize: 12)))).toList(),
+              onChanged: (val) {
+                if (val != null) {
+                  setState(() => _selectedZone = val);
+                  _loadData();
+                }
+              },
+            ),
+          ),
+
+          // Class / Standard Dropdown
+          SizedBox(
+            width: 140,
+            child: DropdownButtonFormField<String>(
+              value: _selectedClass,
+              isDense: true,
+              decoration: InputDecoration(
+                labelText: 'Class',
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              items: _availableClasses.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))).toList(),
+              onChanged: (val) {
+                if (val != null) {
+                  setState(() => _selectedClass = val);
+                  _loadData();
+                }
+              },
+            ),
+          ),
+
+          // Subject Dropdown
+          SizedBox(
+            width: 160,
+            child: DropdownButtonFormField<String>(
+              value: _selectedSubject,
+              isDense: true,
+              decoration: InputDecoration(
+                labelText: 'Subject',
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              items: _availableSubjects.map((s) => DropdownMenuItem(value: s, child: Text(s, style: const TextStyle(fontSize: 12)))).toList(),
+              onChanged: (val) {
+                if (val != null) {
+                  setState(() => _selectedSubject = val);
+                  _loadData();
+                }
+              },
+            ),
           ),
         ],
       ),
@@ -665,12 +889,12 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
             Icon(Icons.inventory_2_outlined, size: 48, color: Colors.grey.shade400),
             const SizedBox(height: 12),
             const Text(
-              'No Godown Buffer Stock Entries Found',
+              'No Directorate Godown Stock Entries Found',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
             ),
             const SizedBox(height: 6),
             Text(
-              'Click "Sync Buffer from Reports" above to auto-populate the contingency buffer from active statutory calculations.',
+              'Click "Sync from Reports" above to auto-populate the report buffer from the $_activeAyName statutory calculations.',
               style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
               textAlign: TextAlign.center,
             ),
@@ -678,7 +902,7 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700, foregroundColor: Colors.white),
               icon: const Icon(Icons.sync, size: 16),
-              label: const Text('Sync Buffer from Reports Now'),
+              label: const Text('Sync from Reports Now'),
               onPressed: _syncBufferFromReports,
             ),
           ],
@@ -703,9 +927,12 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
             columns: const [
               DataColumn(label: Text('Item Code')),
               DataColumn(label: Text('Specification / Name')),
+              DataColumn(label: Text('Standard')),
+              DataColumn(label: Text('Subject')),
               DataColumn(label: Text('Region')),
-              DataColumn(label: Text('Previous Godown Stock'), numeric: true),
-              DataColumn(label: Text('Sanctioned Buffer'), numeric: true),
+              DataColumn(label: Text('Previous Stock'), numeric: true),
+              DataColumn(label: Text('Report Buffer'), numeric: true),
+              DataColumn(label: Text('Manual Addition'), numeric: true),
               DataColumn(label: Text('Total Available'), numeric: true),
               DataColumn(label: Text('Issued to Date'), numeric: true),
               DataColumn(label: Text('Current Balance'), numeric: true),
@@ -717,6 +944,8 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
                 cells: [
                   DataCell(Text(stock.itemCode, style: const TextStyle(fontWeight: FontWeight.bold))),
                   DataCell(Text(stock.itemName)),
+                  DataCell(Text(stock.className ?? '-')),
+                  DataCell(Text(stock.subject ?? '-')),
                   DataCell(
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -724,33 +953,44 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
                         color: stock.regionName == 'All Regions' ? Colors.blue.shade50 : Colors.grey.shade100,
                         borderRadius: BorderRadius.circular(4),
                       ),
-                      child: Text(stock.regionName, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: stock.regionName == 'All Regions' ? Colors.blue.shade900 : Colors.black87)),
+                      child: Text(
+                        stock.regionName,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: stock.regionName == 'All Regions' ? Colors.blue.shade900 : Colors.black87,
+                        ),
+                      ),
                     ),
                   ),
                   DataCell(Text(stock.previousGodownStock.toStringAsFixed(0))),
                   DataCell(
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          stock.sanctionedBufferQty.toStringAsFixed(0),
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        if (stock.isBufferManualOverride)
-                          Container(
-                            margin: const EdgeInsets.only(left: 4),
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.shade100,
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                            child: Text('Manual', style: TextStyle(fontSize: 9, color: Colors.amber.shade900, fontWeight: FontWeight.bold)),
-                          ),
-                      ],
+                    Text(
+                      stock.reportBufferQty.toStringAsFixed(0),
+                      style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.primaryNavy),
                     ),
                   ),
-                  DataCell(Text(stock.totalAvailableQty.toStringAsFixed(0), style: const TextStyle(fontWeight: FontWeight.bold))),
-                  DataCell(Text(stock.issuedQty.toStringAsFixed(0), style: TextStyle(color: stock.issuedQty > 0 ? Colors.orange.shade800 : Colors.grey.shade600))),
+                  DataCell(
+                    Text(
+                      stock.manualAdditionQty > 0 ? '+${stock.manualAdditionQty.toStringAsFixed(0)}' : '0',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: stock.manualAdditionQty > 0 ? Colors.teal.shade800 : Colors.grey.shade600,
+                      ),
+                    ),
+                  ),
+                  DataCell(
+                    Text(
+                      stock.totalAvailableQty.toStringAsFixed(0),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  DataCell(
+                    Text(
+                      stock.issuedQty.toStringAsFixed(0),
+                      style: TextStyle(color: stock.issuedQty > 0 ? Colors.orange.shade800 : Colors.grey.shade600),
+                    ),
+                  ),
                   DataCell(
                     Text(
                       stock.currentBalanceQty.toStringAsFixed(0),
@@ -781,9 +1021,9 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             minimumSize: const Size(0, 30),
                           ),
-                          icon: const Icon(Icons.edit, size: 14),
-                          label: const Text('Enter Buffer', style: TextStyle(fontSize: 11)),
-                          onPressed: () => _showEnterBufferDialog(stock),
+                          icon: const Icon(Icons.add, size: 14),
+                          label: const Text('+ Manual Add', style: TextStyle(fontSize: 11)),
+                          onPressed: () => _showAddManualStockDialog(stock),
                         ),
                         const SizedBox(width: 4),
                         IconButton(

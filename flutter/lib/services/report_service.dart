@@ -2377,7 +2377,7 @@ class ReportService {
         final netReq = (actualReq - stock) > 0 ? (actualReq - stock) : 0;
         final regBuffer = getRegionBuffer(regKey);
         final additional = (!isBufferExcluded && netReq > 0 && regBuffer > 0)
-            ? (netReq * (regBuffer / 100.0)).ceil()
+            ? (netReq * (regBuffer / 100.0)).round()
             : 0;
         final finalReq = netReq + additional;
         final effectiveRate = bookDiscountPct > 0
@@ -2425,12 +2425,10 @@ class ReportService {
         rowTotalCopies = 0;
         rowTotalCost = 0.0;
       } else {
-        final effectiveBuf =
-            additionalBufferPct > 0 ? additionalBufferPct : 0.0;
-        final combinedAddl = (!isBufferExcluded && combinedNetReq > 0 && effectiveBuf > 0)
-            ? (combinedNetReq * (effectiveBuf / 100.0)).ceil()
-            : 0;
-        rowTotalCopies = (combinedNetReq + combinedAddl).toInt();
+        rowTotalCopies = p['finalReq']!.toInt() +
+            k['finalReq']!.toInt() +
+            m['finalReq']!.toInt() +
+            y['finalReq']!.toInt();
         rowTotalCost = (rowTotalCopies * effectiveRate).roundToDouble();
       }
 
@@ -3358,7 +3356,7 @@ class ReportService {
         final netReq = (actualReq - stock) > 0 ? (actualReq - stock) : 0;
         final regBuffer = getRegionBuffer(regKey);
         final additional = (!isBufferExcluded && netReq > 0 && regBuffer > 0)
-            ? (netReq * (regBuffer / 100.0)).ceil()
+            ? (netReq * (regBuffer / 100.0)).round()
             : 0;
         final finalReq = netReq + additional;
         final effectiveRate = bookDiscountPct > 0
@@ -3406,12 +3404,10 @@ class ReportService {
         rowTotalCopies = 0;
         rowTotalCost = 0.0;
       } else {
-        final effectiveBuf =
-            additionalBufferPct > 0 ? additionalBufferPct : 0.0;
-        final combinedAddl = (!isBufferExcluded && combinedNetReq > 0 && effectiveBuf > 0)
-            ? (combinedNetReq * (effectiveBuf / 100.0)).ceil()
-            : 0;
-        rowTotalCopies = (combinedNetReq + combinedAddl).toInt();
+        rowTotalCopies = p['finalReq']!.toInt() +
+            k['finalReq']!.toInt() +
+            m['finalReq']!.toInt() +
+            y['finalReq']!.toInt();
         rowTotalCost = (rowTotalCopies * effectiveRate).roundToDouble();
       }
 
@@ -3784,7 +3780,7 @@ class ReportService {
         final netReq = (actualReq - stock) > 0 ? (actualReq - stock) : 0;
         final regBuffer = getRegionBuffer(regKey);
         final additional = (netReq > 0 && regBuffer > 0)
-            ? (netReq * (regBuffer / 100.0)).ceil()
+            ? (netReq * (regBuffer / 100.0)).round()
             : 0;
         final finalReq = netReq + additional;
         final cost = (finalReq * rate).roundToDouble();
@@ -4458,7 +4454,6 @@ class ReportService {
             'Total Cloth Required (Without Buffer) [Mtrs]',
             totalGrossClothMeters,
             isSubtotal: true,
-            roundUpGrandTotal: true,
           ),
         );
         stockReconciliationRows.add(
@@ -4469,7 +4464,6 @@ class ReportService {
             'Total Gross Requirement (With Buffer) [Mtrs]',
             grossWithBufferMeters,
             isSubtotal: true,
-            roundUpGrandTotal: true,
           ),
         );
       } else {
@@ -4479,7 +4473,6 @@ class ReportService {
             'Total Cloth Required (Gross Mtrs)',
             totalGrossClothMeters,
             isSubtotal: true,
-            roundUpGrandTotal: true,
           ),
         );
       }

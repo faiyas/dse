@@ -62,8 +62,13 @@ void main() {
         'item_id': 101,
         'item_code': 'E_SHORTRULE1',
         'item_name': 'SHORTSIZE RULED 120P',
+        'class_name': 'Classes I to V',
+        'subject': 'General',
         'region_name': 'Puducherry',
+        'zone_name': 'Zone I',
         'previous_godown_stock': 0.0,
+        'report_buffer_qty': 7808.0,
+        'manual_addition_qty': 0.0,
         'sanctioned_buffer_qty': 7808.0,
         'is_buffer_manual_override': 0,
         'total_available_qty': 7808.0,
@@ -77,19 +82,22 @@ void main() {
       // 2. Fetch and verify initial state
       var stocks = await godownService.getGodownStocks(ay2027, schemeType: 'NOTEBOOK');
       expect(stocks.length, equals(1));
+      expect(stocks.first.reportBufferQty, equals(7808.0));
+      expect(stocks.first.manualAdditionQty, equals(0.0));
       expect(stocks.first.currentBalanceQty, equals(7808.0));
       expect(stocks.first.isBufferManualOverride, isFalse);
 
-      // 3. Officer performs manual buffer override (e.g. adjust to 8000 copies)
-      await godownService.updateManualBuffer(
+      // 3. Officer enters separate manual addition (e.g. 192 additional surplus copies)
+      await godownService.updateManualAddition(
         stockId: stockId,
-        manualBufferQty: 8000.0,
+        manualAdditionQty: 192.0,
         notes: 'Director approval order for additional 192 reserve buffer units',
       );
 
       stocks = await godownService.getGodownStocks(ay2027, schemeType: 'NOTEBOOK');
-      expect(stocks.first.sanctionedBufferQty, equals(8000.0));
-      expect(stocks.first.totalAvailableQty, equals(8000.0));
+      expect(stocks.first.reportBufferQty, equals(7808.0), reason: 'Report buffer must not be overwritten');
+      expect(stocks.first.manualAdditionQty, equals(192.0));
+      expect(stocks.first.totalAvailableQty, equals(8000.0), reason: '7808 + 192 = 8000');
       expect(stocks.first.currentBalanceQty, equals(8000.0));
       expect(stocks.first.isBufferManualOverride, isTrue);
 

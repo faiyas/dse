@@ -1669,7 +1669,7 @@ class _SchoolWisePiecesReportScreenState
                 sum += raw.toInt();
               }
             }
-            final buf = (sum * 0.03).ceil();
+            final buf = (sum * 0.03).round();
             return _buildDataCell(
               buf > 0 ? '+$buf' : '-',
               width: col.columnWidth,

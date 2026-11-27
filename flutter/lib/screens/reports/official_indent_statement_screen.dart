@@ -855,10 +855,8 @@ class _OfficialIndentStatementScreenState
         final actualReq = parseNum(r.cells[pIdx]) + parseNum(r.cells[kIdx]) + parseNum(r.cells[mIdx]) + parseNum(r.cells[yIdx]);
         final stock = parseNum(r.cells[pIdx + 1]) + parseNum(r.cells[kIdx + 1]) + parseNum(r.cells[mIdx + 1]) + parseNum(r.cells[yIdx + 1]);
         final netReq = (actualReq - stock) > 0 ? (actualReq - stock) : 0;
-        final addlBuffer = (hasAnyBuffer && netReq > 0)
-            ? (netReq * (_bufferPct / 100.0)).ceil()
-            : 0;
-        final finalCopies = netReq + addlBuffer;
+        final addlBuffer = parseNum(r.cells[pIdx + 3]) + parseNum(r.cells[kIdx + 3]) + parseNum(r.cells[mIdx + 3]) + parseNum(r.cells[yIdx + 3]);
+        final finalCopies = parseNum(r.cells[pIdx + 4]) + parseNum(r.cells[kIdx + 4]) + parseNum(r.cells[mIdx + 4]) + parseNum(r.cells[yIdx + 4]);
         final rate = double.tryParse(r.cells[2 + baseOffset].replaceAll(',', '').trim()) ?? 0.0;
         final effectiveRate = _discountPct > 0
             ? (rate * (1.0 - (_discountPct / 100.0))).clamp(0.0, double.infinity)

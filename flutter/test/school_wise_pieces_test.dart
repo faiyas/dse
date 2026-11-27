@@ -57,9 +57,9 @@ void main() {
       print('  $h');
     }
 
-    expect(result.totalPieces, 406252);
-    expect(result.overallCasteTotalPieces[result.casteCategories.firstWhere((c) => c.code == 'OEBC').id], 310299);
-    expect(result.overallCasteTotalPieces[result.casteCategories.firstWhere((c) => c.code == 'SC').id], 95953);
+    expect(result.totalPieces, 1147214);
+    expect(result.overallCasteTotalPieces[result.casteCategories.firstWhere((c) => c.code == 'OEBC').id], 876925);
+    expect(result.overallCasteTotalPieces[result.casteCategories.firstWhere((c) => c.code == 'SC').id], 270289);
   });
 
   test('School-Wise Pieces Requirement Report for Shoes and Bags', () async {

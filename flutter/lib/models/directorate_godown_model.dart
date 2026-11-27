@@ -5,16 +5,23 @@ class DirectorateGodownStock {
   final int itemId;
   final String itemCode;
   final String itemName;
+  final String? className;
+  final String? subject;
   final String regionName;
+  final String? zoneName;
   final double previousGodownStock;
-  final double sanctionedBufferQty;
-  final bool isBufferManualOverride;
+  final double reportBufferQty;
+  final double manualAdditionQty;
   final double totalAvailableQty;
   final double issuedQty;
   final double currentBalanceQty;
   final String? notes;
   final String createdAt;
   final String updatedAt;
+
+  // Backward compatibility alias:
+  double get sanctionedBufferQty => reportBufferQty;
+  bool get isBufferManualOverride => manualAdditionQty > 0;
 
   DirectorateGodownStock({
     this.id,
@@ -23,10 +30,13 @@ class DirectorateGodownStock {
     required this.itemId,
     required this.itemCode,
     required this.itemName,
+    this.className,
+    this.subject,
     this.regionName = 'Puducherry',
+    this.zoneName,
     this.previousGodownStock = 0.0,
-    this.sanctionedBufferQty = 0.0,
-    this.isBufferManualOverride = false,
+    this.reportBufferQty = 0.0,
+    this.manualAdditionQty = 0.0,
     this.totalAvailableQty = 0.0,
     this.issuedQty = 0.0,
     this.currentBalanceQty = 0.0,
@@ -36,6 +46,14 @@ class DirectorateGodownStock {
   });
 
   factory DirectorateGodownStock.fromMap(Map<String, dynamic> map) {
+    final prev = (map['previous_godown_stock'] as num? ?? 0.0).toDouble();
+    final repBuf = (map['report_buffer_qty'] as num? ?? map['sanctioned_buffer_qty'] as num? ?? 0.0).toDouble();
+    final manAdd = (map['manual_addition_qty'] as num? ?? 0.0).toDouble();
+    final issued = (map['issued_qty'] as num? ?? 0.0).toDouble();
+
+    final totalAvail = (map['total_available_qty'] as num?)?.toDouble() ?? (prev + repBuf + manAdd);
+    final curBal = (map['current_balance_qty'] as num?)?.toDouble() ?? ((totalAvail - issued) > 0 ? (totalAvail - issued) : 0.0);
+
     return DirectorateGodownStock(
       id: map['id'] as int?,
       academicYearId: map['academic_year_id'] as int,
@@ -43,13 +61,16 @@ class DirectorateGodownStock {
       itemId: map['item_id'] as int,
       itemCode: map['item_code'] as String,
       itemName: map['item_name'] as String,
+      className: map['class_name'] as String?,
+      subject: map['subject'] as String?,
       regionName: map['region_name'] as String? ?? 'Puducherry',
-      previousGodownStock: (map['previous_godown_stock'] as num? ?? 0.0).toDouble(),
-      sanctionedBufferQty: (map['sanctioned_buffer_qty'] as num? ?? 0.0).toDouble(),
-      isBufferManualOverride: (map['is_buffer_manual_override'] as int? ?? 0) == 1,
-      totalAvailableQty: (map['total_available_qty'] as num? ?? 0.0).toDouble(),
-      issuedQty: (map['issued_qty'] as num? ?? 0.0).toDouble(),
-      currentBalanceQty: (map['current_balance_qty'] as num? ?? 0.0).toDouble(),
+      zoneName: map['zone_name'] as String?,
+      previousGodownStock: prev,
+      reportBufferQty: repBuf,
+      manualAdditionQty: manAdd,
+      totalAvailableQty: totalAvail,
+      issuedQty: issued,
+      currentBalanceQty: curBal,
       notes: map['notes'] as String?,
       createdAt: map['created_at'] as String? ?? DateTime.now().toIso8601String(),
       updatedAt: map['updated_at'] as String? ?? DateTime.now().toIso8601String(),
@@ -64,10 +85,15 @@ class DirectorateGodownStock {
       'item_id': itemId,
       'item_code': itemCode,
       'item_name': itemName,
+      'class_name': className,
+      'subject': subject,
       'region_name': regionName,
+      'zone_name': zoneName,
       'previous_godown_stock': previousGodownStock,
-      'sanctioned_buffer_qty': sanctionedBufferQty,
-      'is_buffer_manual_override': isBufferManualOverride ? 1 : 0,
+      'report_buffer_qty': reportBufferQty,
+      'manual_addition_qty': manualAdditionQty,
+      'sanctioned_buffer_qty': reportBufferQty, // Keep synchronized
+      'is_buffer_manual_override': manualAdditionQty > 0 ? 1 : 0,
       'total_available_qty': totalAvailableQty,
       'issued_qty': issuedQty,
       'current_balance_qty': currentBalanceQty,
@@ -84,10 +110,13 @@ class DirectorateGodownStock {
     int? itemId,
     String? itemCode,
     String? itemName,
+    String? className,
+    String? subject,
     String? regionName,
+    String? zoneName,
     double? previousGodownStock,
-    double? sanctionedBufferQty,
-    bool? isBufferManualOverride,
+    double? reportBufferQty,
+    double? manualAdditionQty,
     double? totalAvailableQty,
     double? issuedQty,
     double? currentBalanceQty,
@@ -102,10 +131,13 @@ class DirectorateGodownStock {
       itemId: itemId ?? this.itemId,
       itemCode: itemCode ?? this.itemCode,
       itemName: itemName ?? this.itemName,
+      className: className ?? this.className,
+      subject: subject ?? this.subject,
       regionName: regionName ?? this.regionName,
+      zoneName: zoneName ?? this.zoneName,
       previousGodownStock: previousGodownStock ?? this.previousGodownStock,
-      sanctionedBufferQty: sanctionedBufferQty ?? this.sanctionedBufferQty,
-      isBufferManualOverride: isBufferManualOverride ?? this.isBufferManualOverride,
+      reportBufferQty: reportBufferQty ?? this.reportBufferQty,
+      manualAdditionQty: manualAdditionQty ?? this.manualAdditionQty,
       totalAvailableQty: totalAvailableQty ?? this.totalAvailableQty,
       issuedQty: issuedQty ?? this.issuedQty,
       currentBalanceQty: currentBalanceQty ?? this.currentBalanceQty,
@@ -186,15 +218,20 @@ class DirectorateGodownTransaction {
 
 class DirectorateGodownSummary {
   final double totalPreviousStock;
-  final double totalSanctionedBuffer;
+  final double totalReportBuffer;
+  final double totalManualAddition;
   final double totalAvailable;
   final double totalIssued;
   final double currentBalance;
   final int totalItemCount;
 
+  // Backward compatibility alias
+  double get totalSanctionedBuffer => totalReportBuffer;
+
   DirectorateGodownSummary({
     required this.totalPreviousStock,
-    required this.totalSanctionedBuffer,
+    required this.totalReportBuffer,
+    this.totalManualAddition = 0.0,
     required this.totalAvailable,
     required this.totalIssued,
     required this.currentBalance,

@@ -259,8 +259,13 @@ class DatabaseHelper {
           item_id INTEGER NOT NULL,
           item_code TEXT NOT NULL,
           item_name TEXT NOT NULL,
+          class_name TEXT,
+          subject TEXT,
           region_name TEXT NOT NULL DEFAULT 'Puducherry',
+          zone_name TEXT,
           previous_godown_stock REAL NOT NULL DEFAULT 0.0,
+          report_buffer_qty REAL NOT NULL DEFAULT 0.0,
+          manual_addition_qty REAL NOT NULL DEFAULT 0.0,
           sanctioned_buffer_qty REAL NOT NULL DEFAULT 0.0,
           is_buffer_manual_override INTEGER NOT NULL DEFAULT 0,
           total_available_qty REAL NOT NULL DEFAULT 0.0,
@@ -273,6 +278,24 @@ class DatabaseHelper {
           FOREIGN KEY (academic_year_id) REFERENCES academic_years (id) ON DELETE CASCADE
         );
       ''');
+
+      final info = await db.rawQuery('PRAGMA table_info(directorate_godown_stocks)');
+      final cols = info.map((c) => c['name'] as String).toSet();
+      if (!cols.contains('class_name')) {
+        await db.execute('ALTER TABLE directorate_godown_stocks ADD COLUMN class_name TEXT;');
+      }
+      if (!cols.contains('subject')) {
+        await db.execute('ALTER TABLE directorate_godown_stocks ADD COLUMN subject TEXT;');
+      }
+      if (!cols.contains('zone_name')) {
+        await db.execute('ALTER TABLE directorate_godown_stocks ADD COLUMN zone_name TEXT;');
+      }
+      if (!cols.contains('report_buffer_qty')) {
+        await db.execute('ALTER TABLE directorate_godown_stocks ADD COLUMN report_buffer_qty REAL NOT NULL DEFAULT 0.0;');
+      }
+      if (!cols.contains('manual_addition_qty')) {
+        await db.execute('ALTER TABLE directorate_godown_stocks ADD COLUMN manual_addition_qty REAL NOT NULL DEFAULT 0.0;');
+      }
 
       await db.execute('''
         CREATE TABLE IF NOT EXISTS directorate_godown_transactions (
