@@ -5,7 +5,6 @@ import '../../core/app_theme.dart';
 import '../../models/directorate_godown_model.dart';
 import '../../providers/academic_year_provider.dart';
 import '../../services/directorate_godown_service.dart';
-import '../../core/app_theme.dart';
 
 class DirectorateGodownScreen extends StatefulWidget {
   const DirectorateGodownScreen({super.key});
@@ -18,9 +17,20 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
   final DirectorateGodownService _godownService = DirectorateGodownService();
 
   late TabController _tabController;
-  final List<String> _schemes = ['NOTEBOOK', 'NCERT', 'SAMACHEER', 'UNIFORM', 'SHOE_BAG'];
+  final ScrollController _verticalScrollController = ScrollController();
+  final ScrollController _horizontalScrollController = ScrollController();
+
+  final List<String> _schemes = [
+    'EXERCISE_NOTEBOOK',
+    'CURSIVE_NOTEBOOK',
+    'NCERT',
+    'SAMACHEER',
+    'UNIFORM',
+    'SHOE_BAG',
+  ];
   final List<String> _schemeLabels = [
-    'Exercise & Cursive Notebooks',
+    'Exercise Notebooks',
+    'Cursive Notebooks',
     'NCERT Textbooks',
     'Samacheer Kalvi',
     'Uniform Materials',
@@ -62,6 +72,8 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
   @override
   void dispose() {
     _tabController.dispose();
+    _verticalScrollController.dispose();
+    _horizontalScrollController.dispose();
     super.dispose();
   }
 
@@ -80,7 +92,7 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
     _selectedClass = 'All Classes';
     _selectedSubject = 'All Subjects';
     await _loadFilterOptions();
-    await _loadData();
+    await _loadData(syncReports: true);
   }
 
   Future<void> _loadFilterOptions() async {
@@ -106,10 +118,19 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
     } catch (_) {}
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadData({bool syncReports = false}) async {
     setState(() => _isLoading = true);
     final currentScheme = _schemes[_tabController.index];
     try {
+      // By default automatically sync report buffer from that year's statutory reports
+      if (syncReports) {
+        try {
+          await _godownService.syncBufferFromReports(_activeAyId, currentScheme);
+        } catch (syncErr) {
+          debugPrint('Auto-sync report buffer notice: $syncErr');
+        }
+      }
+
       final stocks = await _godownService.getGodownStocks(
         _activeAyId,
         schemeType: currentScheme,
@@ -141,24 +162,72 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
     }
   }
 
-  Future<void> _syncBufferFromReports() async {
-    setState(() => _isLoading = true);
-    final currentScheme = _schemes[_tabController.index];
-    try {
-      await _godownService.syncBufferFromReports(_activeAyId, currentScheme);
-      if (mounted) {
-        AppSnackBar.showSuccess(
-          context,
-          'Report Buffer successfully synchronized from $_activeAyName statutory reports!',
-        );
-      }
-      await _resetFiltersAndLoad();
-    } catch (e) {
-      if (mounted) {
-        AppSnackBar.showError(context, 'Error syncing report buffer: $e');
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+  // 4-Way Navigation Actions
+  void _scrollToTop() {
+    if (_verticalScrollController.hasClients) {
+      _verticalScrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _scrollToBottom() {
+    if (_verticalScrollController.hasClients) {
+      _verticalScrollController.animateTo(
+        _verticalScrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _scrollToStart() {
+    if (_horizontalScrollController.hasClients) {
+      _horizontalScrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _scrollLeft() {
+    if (_horizontalScrollController.hasClients) {
+      final target = (_horizontalScrollController.offset - 350).clamp(
+        0.0,
+        _horizontalScrollController.position.maxScrollExtent,
+      );
+      _horizontalScrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _scrollRight() {
+    if (_horizontalScrollController.hasClients) {
+      final target = (_horizontalScrollController.offset + 350).clamp(
+        0.0,
+        _horizontalScrollController.position.maxScrollExtent,
+      );
+      _horizontalScrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _scrollToEnd() {
+    if (_horizontalScrollController.hasClients) {
+      _horizontalScrollController.animateTo(
+        _horizontalScrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
     }
   }
 
@@ -479,11 +548,9 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
 
                 if (success) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Stock successfully issued: -$qty units to ${recipientCtrl.text.trim()}'),
-                        backgroundColor: Colors.green.shade700,
-                      ),
+                    AppSnackBar.showSuccess(
+                      context,
+                      'Stock successfully issued: -${qty.toInt()} units to ${recipientCtrl.text.trim()}',
                     );
                   }
                   _loadData();
@@ -573,8 +640,9 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
                 : RefreshIndicator(
-                    onRefresh: _loadData,
+                    onRefresh: _resetFiltersAndLoad,
                     child: SingleChildScrollView(
+                      controller: _verticalScrollController,
                       padding: const EdgeInsets.all(16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -583,6 +651,8 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
                           const SizedBox(height: 16),
                           _buildFilterBar(),
                           const SizedBox(height: 16),
+                          _buildTableActionBar(),
+                          const SizedBox(height: 10),
                           _buildStockTable(),
                         ],
                       ),
@@ -634,16 +704,6 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.teal.shade700,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                    ),
-                    icon: const Icon(Icons.sync, size: 15),
-                    label: const Text('Sync from Reports', style: TextStyle(fontSize: 12)),
-                    onPressed: _syncBufferFromReports,
-                  ),
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -666,7 +726,7 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
                     ),
                     icon: const Icon(Icons.refresh, size: 15),
                     label: const Text('Refresh', style: TextStyle(fontSize: 12)),
-                    onPressed: _loadData,
+                    onPressed: _resetFiltersAndLoad,
                   ),
                 ],
               ),
@@ -869,6 +929,147 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
     );
   }
 
+  Widget _buildTableActionBar() {
+    final currentSchemeLabel = _schemeLabels[_tabController.index];
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.table_chart_outlined, size: 16, color: AppTheme.primaryNavy),
+              const SizedBox(width: 8),
+              Text(
+                '$currentSchemeLabel Stock Matrix (${_stocks.length} items)',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primaryNavy),
+              ),
+            ],
+          ),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              // Vertical Navigation
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade50,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Vertical: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey.shade700)),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: _scrollToTop,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Icon(Icons.arrow_upward, size: 13, color: AppTheme.primaryNavy),
+                            SizedBox(width: 3),
+                            Text('Top', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.primaryNavy)),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Container(width: 1, height: 14, color: Colors.grey.shade300),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: _scrollToBottom,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Icon(Icons.arrow_downward, size: 13, color: AppTheme.primaryNavy),
+                            SizedBox(width: 3),
+                            Text('Bottom', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.primaryNavy)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Horizontal Navigation
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade50,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Horizontal: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey.shade700)),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: _scrollToStart,
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        child: Text('|<', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.primaryNavy)),
+                      ),
+                    ),
+                    Container(width: 1, height: 14, color: Colors.grey.shade300),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: _scrollLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Icon(Icons.chevron_left, size: 15, color: AppTheme.primaryNavy),
+                            Text('Left', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.primaryNavy)),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Container(width: 1, height: 14, color: Colors.grey.shade300),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: _scrollRight,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Text('Right', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.primaryNavy)),
+                            Icon(Icons.chevron_right, size: 15, color: AppTheme.primaryNavy),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Container(width: 1, height: 14, color: Colors.grey.shade300),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: _scrollToEnd,
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        child: Text('>|', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.primaryNavy)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildStockTable() {
     if (_stocks.isEmpty) {
       return Container(
@@ -889,16 +1090,9 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
             ),
             const SizedBox(height: 6),
             Text(
-              'Click "Sync from Reports" above to auto-populate the report buffer from the $_activeAyName statutory calculations.',
+              'No stock entries found for ${_schemeLabels[_tabController.index]} in $_activeAyName.',
               style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
               textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700, foregroundColor: Colors.white),
-              icon: const Icon(Icons.sync, size: 16),
-              label: const Text('Sync from Reports Now'),
-              onPressed: _syncBufferFromReports,
             ),
           ],
         ),
@@ -914,6 +1108,7 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: SingleChildScrollView(
+          controller: _horizontalScrollController,
           scrollDirection: Axis.horizontal,
           child: DataTable(
             headingRowColor: WidgetStateProperty.all(Colors.grey.shade50),

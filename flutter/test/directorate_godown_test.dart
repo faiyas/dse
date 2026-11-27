@@ -145,5 +145,68 @@ void main() {
       expect(nextYearStocks.first.totalAvailableQty, equals(7750.0));
       expect(nextYearStocks.first.currentBalanceQty, equals(7750.0));
     });
+
+    test('Exercise and Cursive Notebook separate tabs filtering', () async {
+      final now = DateTime.now().toIso8601String();
+
+      // Insert an Exercise Notebook
+      await db.insert('directorate_godown_stocks', {
+        'academic_year_id': ay2027,
+        'scheme_type': 'EXERCISE_NOTEBOOK',
+        'item_id': 201,
+        'item_code': 'EX_LONG_192',
+        'item_name': 'LONG NOTEBOOK UNRULED 192P',
+        'class_name': 'Classes VI to VIII',
+        'subject': 'Exercise Notebook',
+        'region_name': 'Puducherry',
+        'previous_godown_stock': 0.0,
+        'report_buffer_qty': 1200.0,
+        'manual_addition_qty': 50.0,
+        'sanctioned_buffer_qty': 1200.0,
+        'total_available_qty': 1250.0,
+        'issued_qty': 0.0,
+        'current_balance_qty': 1250.0,
+        'created_at': now,
+        'updated_at': now,
+      });
+
+      // Insert a Cursive Notebook
+      await db.insert('directorate_godown_stocks', {
+        'academic_year_id': ay2027,
+        'scheme_type': 'CURSIVE_NOTEBOOK',
+        'item_id': 301,
+        'item_code': 'CUR_ENG_4L',
+        'item_name': 'CURSIVE ENGLISH 4-LINE 80P',
+        'class_name': 'Classes I to V',
+        'subject': 'Cursive Notebook',
+        'region_name': 'Puducherry',
+        'previous_godown_stock': 0.0,
+        'report_buffer_qty': 800.0,
+        'manual_addition_qty': 0.0,
+        'sanctioned_buffer_qty': 800.0,
+        'total_available_qty': 800.0,
+        'issued_qty': 0.0,
+        'current_balance_qty': 800.0,
+        'created_at': now,
+        'updated_at': now,
+      });
+
+      // Query Exercise
+      final exerciseStocks = await godownService.getGodownStocks(ay2027, schemeType: 'EXERCISE_NOTEBOOK');
+      expect(exerciseStocks.any((s) => s.itemCode == 'EX_LONG_192'), isTrue);
+      expect(exerciseStocks.any((s) => s.itemCode == 'CUR_ENG_4L'), isFalse);
+
+      // Query Cursive
+      final cursiveStocks = await godownService.getGodownStocks(ay2027, schemeType: 'CURSIVE_NOTEBOOK');
+      expect(cursiveStocks.any((s) => s.itemCode == 'CUR_ENG_4L'), isTrue);
+      expect(cursiveStocks.any((s) => s.itemCode == 'EX_LONG_192'), isFalse);
+
+      // Summary checks
+      final exSummary = await godownService.getSummary(ay2027, schemeType: 'EXERCISE_NOTEBOOK');
+      expect(exSummary.totalAvailable, greaterThanOrEqualTo(1250.0));
+
+      final curSummary = await godownService.getSummary(ay2027, schemeType: 'CURSIVE_NOTEBOOK');
+      expect(curSummary.totalAvailable, greaterThanOrEqualTo(800.0));
+    });
   });
 }

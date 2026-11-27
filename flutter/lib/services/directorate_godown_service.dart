@@ -31,8 +31,17 @@ class DirectorateGodownService {
     List<dynamic> whereArgs = [academicYearId];
 
     if (schemeType != null && schemeType.isNotEmpty && schemeType != 'ALL') {
-      whereSql += ' AND UPPER(scheme_type) = ?';
-      whereArgs.add(schemeType.toUpperCase());
+      final st = schemeType.toUpperCase();
+      if (st == 'EXERCISE_NOTEBOOK') {
+        whereSql += " AND (UPPER(scheme_type) = ? OR (UPPER(scheme_type) = 'NOTEBOOK' AND item_id IN (SELECT id FROM notebook_items WHERE LOWER(type) = 'exercise')))";
+        whereArgs.add('EXERCISE_NOTEBOOK');
+      } else if (st == 'CURSIVE_NOTEBOOK') {
+        whereSql += " AND (UPPER(scheme_type) = ? OR (UPPER(scheme_type) = 'NOTEBOOK' AND item_id IN (SELECT id FROM notebook_items WHERE LOWER(type) = 'cursive')))";
+        whereArgs.add('CURSIVE_NOTEBOOK');
+      } else {
+        whereSql += ' AND UPPER(scheme_type) = ?';
+        whereArgs.add(st);
+      }
     }
 
     if (regionName != null && regionName.isNotEmpty && regionName != 'ALL' && regionName != 'All Regions') {
@@ -77,8 +86,17 @@ class DirectorateGodownService {
     String sql = 'SELECT DISTINCT class_name FROM directorate_godown_stocks WHERE academic_year_id = ? AND class_name IS NOT NULL AND class_name != ""';
     List<dynamic> args = [academicYearId];
     if (schemeType != null && schemeType.isNotEmpty && schemeType != 'ALL') {
-      sql += ' AND UPPER(scheme_type) = ?';
-      args.add(schemeType.toUpperCase());
+      final st = schemeType.toUpperCase();
+      if (st == 'EXERCISE_NOTEBOOK') {
+        sql += " AND (UPPER(scheme_type) = ? OR (UPPER(scheme_type) = 'NOTEBOOK' AND item_id IN (SELECT id FROM notebook_items WHERE LOWER(type) = 'exercise')))";
+        args.add('EXERCISE_NOTEBOOK');
+      } else if (st == 'CURSIVE_NOTEBOOK') {
+        sql += " AND (UPPER(scheme_type) = ? OR (UPPER(scheme_type) = 'NOTEBOOK' AND item_id IN (SELECT id FROM notebook_items WHERE LOWER(type) = 'cursive')))";
+        args.add('CURSIVE_NOTEBOOK');
+      } else {
+        sql += ' AND UPPER(scheme_type) = ?';
+        args.add(st);
+      }
     }
     sql += ' ORDER BY class_name ASC';
     final res = await db.rawQuery(sql, args);
@@ -91,8 +109,17 @@ class DirectorateGodownService {
     String sql = 'SELECT DISTINCT subject FROM directorate_godown_stocks WHERE academic_year_id = ? AND subject IS NOT NULL AND subject != ""';
     List<dynamic> args = [academicYearId];
     if (schemeType != null && schemeType.isNotEmpty && schemeType != 'ALL') {
-      sql += ' AND UPPER(scheme_type) = ?';
-      args.add(schemeType.toUpperCase());
+      final st = schemeType.toUpperCase();
+      if (st == 'EXERCISE_NOTEBOOK') {
+        sql += " AND (UPPER(scheme_type) = ? OR (UPPER(scheme_type) = 'NOTEBOOK' AND item_id IN (SELECT id FROM notebook_items WHERE LOWER(type) = 'exercise')))";
+        args.add('EXERCISE_NOTEBOOK');
+      } else if (st == 'CURSIVE_NOTEBOOK') {
+        sql += " AND (UPPER(scheme_type) = ? OR (UPPER(scheme_type) = 'NOTEBOOK' AND item_id IN (SELECT id FROM notebook_items WHERE LOWER(type) = 'cursive')))";
+        args.add('CURSIVE_NOTEBOOK');
+      } else {
+        sql += ' AND UPPER(scheme_type) = ?';
+        args.add(st);
+      }
     }
     sql += ' ORDER BY subject ASC';
     final res = await db.rawQuery(sql, args);
@@ -129,66 +156,125 @@ class DirectorateGodownService {
       classMap[cl['id'] as int] = cl['name'] as String;
     }
 
-    if (schemeType.toUpperCase() == 'NOTEBOOK') {
-      for (var nbType in ['Exercise', 'Cursive']) {
-        try {
-          final rep = await _reportService.generateRegionalNotebookRequirementReport(
-            academicYearId: academicYearId,
-            notebookType: nbType,
-            community: 'TOTAL',
-            additionalBufferPct: 3.0,
-          );
+    if (schemeType.toUpperCase() == 'EXERCISE_NOTEBOOK') {
+      try {
+        final rep = await _reportService.generateRegionalNotebookRequirementReport(
+          academicYearId: academicYearId,
+          notebookType: 'Exercise',
+          community: 'TOTAL',
+          additionalBufferPct: 3.0,
+        );
 
-          final nbItems = await db.query('notebook_items');
-          final Map<String, Map<String, dynamic>> nbMap = {};
-          for (var i in nbItems) {
-            final code = (i['code'] as String? ?? '').trim().toUpperCase();
-            if (code.isNotEmpty) nbMap[code] = i;
+        final nbItems = await db.query('notebook_items');
+        final Map<String, Map<String, dynamic>> nbMap = {};
+        for (var i in nbItems) {
+          final code = (i['code'] as String? ?? '').trim().toUpperCase();
+          if (code.isNotEmpty) nbMap[code] = i;
+        }
+
+        for (var row in rep.rows) {
+          if (row.cells.isEmpty) continue;
+          final code = row.cells[0].trim().toUpperCase();
+          if (code == 'TOTAL' || code.isEmpty) continue;
+          final itemMeta = nbMap[code];
+          final itemId = itemMeta?['id'] as int? ?? 0;
+          final itemName = (itemMeta?['name'] as String? ?? row.cells[1]).trim();
+          final cId = itemMeta?['class_level_id'] as int?;
+          final cName = cId != null ? (classMap[cId] ?? 'Class') : (itemMeta?['applicable_classes'] as String? ?? 'General');
+          final subj = (itemMeta?['ruling_type'] as String? ?? itemMeta?['type'] as String? ?? 'Exercise Notebook').trim();
+
+          final pBuf = int.tryParse(row.cells[6]) ?? 0;
+          final kBuf = int.tryParse(row.cells[12]) ?? 0;
+          final mBuf = int.tryParse(row.cells[18]) ?? 0;
+          final yBuf = int.tryParse(row.cells[24]) ?? 0;
+          final totBuf = pBuf + kBuf + mBuf + yBuf;
+
+          final Map<String, int> regionBuffers = {
+            'Puducherry': pBuf,
+            'Karaikal': kBuf,
+            'Mahe': mBuf,
+            'Yanam': yBuf,
+            'All Regions': totBuf,
+          };
+
+          for (var entry in regionBuffers.entries) {
+            await _upsertBufferEntry(
+              db: db,
+              academicYearId: academicYearId,
+              schemeType: 'EXERCISE_NOTEBOOK',
+              itemId: itemId,
+              itemCode: code,
+              itemName: itemName,
+              className: cName,
+              subject: subj,
+              regionName: entry.key,
+              bufferQty: entry.value.toDouble(),
+              now: now,
+            );
           }
+        }
+      } catch (_) {}
+    } else if (schemeType.toUpperCase() == 'CURSIVE_NOTEBOOK') {
+      try {
+        final rep = await _reportService.generateRegionalNotebookRequirementReport(
+          academicYearId: academicYearId,
+          notebookType: 'Cursive',
+          community: 'TOTAL',
+          additionalBufferPct: 3.0,
+        );
 
-          for (var row in rep.rows) {
-            if (row.cells.isEmpty) continue;
-            final code = row.cells[0].trim().toUpperCase();
-            if (code == 'TOTAL' || code.isEmpty) continue;
-            final itemMeta = nbMap[code];
-            final itemId = itemMeta?['id'] as int? ?? 0;
-            final itemName = (itemMeta?['name'] as String? ?? row.cells[1]).trim();
-            final cId = itemMeta?['class_level_id'] as int?;
-            final cName = cId != null ? (classMap[cId] ?? 'Class') : (itemMeta?['applicable_classes'] as String? ?? 'General');
-            final subj = (itemMeta?['ruling_type'] as String? ?? itemMeta?['type'] as String? ?? 'Notebook').trim();
+        final nbItems = await db.query('notebook_items');
+        final Map<String, Map<String, dynamic>> nbMap = {};
+        for (var i in nbItems) {
+          final code = (i['code'] as String? ?? '').trim().toUpperCase();
+          if (code.isNotEmpty) nbMap[code] = i;
+        }
 
-            final pBuf = int.tryParse(row.cells[6]) ?? 0;
-            final kBuf = int.tryParse(row.cells[12]) ?? 0;
-            final mBuf = int.tryParse(row.cells[18]) ?? 0;
-            final yBuf = int.tryParse(row.cells[24]) ?? 0;
-            final totBuf = pBuf + kBuf + mBuf + yBuf;
+        for (var row in rep.rows) {
+          if (row.cells.isEmpty) continue;
+          final code = row.cells[0].trim().toUpperCase();
+          if (code == 'TOTAL' || code.isEmpty) continue;
+          final itemMeta = nbMap[code];
+          final itemId = itemMeta?['id'] as int? ?? 0;
+          final itemName = (itemMeta?['name'] as String? ?? row.cells[1]).trim();
+          final cId = itemMeta?['class_level_id'] as int?;
+          final cName = cId != null ? (classMap[cId] ?? 'Class') : (itemMeta?['applicable_classes'] as String? ?? 'General');
+          final subj = (itemMeta?['ruling_type'] as String? ?? itemMeta?['type'] as String? ?? 'Cursive Notebook').trim();
 
-            final Map<String, int> regionBuffers = {
-              'Puducherry': pBuf,
-              'Karaikal': kBuf,
-              'Mahe': mBuf,
-              'Yanam': yBuf,
-              'All Regions': totBuf,
-            };
+          final pBuf = int.tryParse(row.cells[6]) ?? 0;
+          final kBuf = int.tryParse(row.cells[12]) ?? 0;
+          final mBuf = int.tryParse(row.cells[18]) ?? 0;
+          final yBuf = int.tryParse(row.cells[24]) ?? 0;
+          final totBuf = pBuf + kBuf + mBuf + yBuf;
 
-            for (var entry in regionBuffers.entries) {
-              await _upsertBufferEntry(
-                db: db,
-                academicYearId: academicYearId,
-                schemeType: 'NOTEBOOK',
-                itemId: itemId,
-                itemCode: code,
-                itemName: itemName,
-                className: cName,
-                subject: subj,
-                regionName: entry.key,
-                bufferQty: entry.value.toDouble(),
-                now: now,
-              );
-            }
+          final Map<String, int> regionBuffers = {
+            'Puducherry': pBuf,
+            'Karaikal': kBuf,
+            'Mahe': mBuf,
+            'Yanam': yBuf,
+            'All Regions': totBuf,
+          };
+
+          for (var entry in regionBuffers.entries) {
+            await _upsertBufferEntry(
+              db: db,
+              academicYearId: academicYearId,
+              schemeType: 'CURSIVE_NOTEBOOK',
+              itemId: itemId,
+              itemCode: code,
+              itemName: itemName,
+              className: cName,
+              subject: subj,
+              regionName: entry.key,
+              bufferQty: entry.value.toDouble(),
+              now: now,
+            );
           }
-        } catch (_) {}
-      }
+        }
+      } catch (_) {}
+    } else if (schemeType.toUpperCase() == 'NOTEBOOK') {
+      await syncBufferFromReports(academicYearId, 'EXERCISE_NOTEBOOK');
+      await syncBufferFromReports(academicYearId, 'CURSIVE_NOTEBOOK');
     } else if (schemeType.toUpperCase() == 'NCERT' || schemeType.toUpperCase() == 'SAMACHEER') {
       try {
         final syllabus = schemeType.toUpperCase();
