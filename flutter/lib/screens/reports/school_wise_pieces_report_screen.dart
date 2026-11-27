@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/app_snackbar.dart';
 import '../../core/app_theme.dart';
 import '../../models/school_wise_pieces_requirement_model.dart';
@@ -15,6 +16,7 @@ enum _PieceTableRowType {
   zoneBanner,
   schoolRow,
   zoneSubtotal,
+  directorateGodown,
   grandTotal,
   summarySectionBanner,
   summaryZoneRow,
@@ -31,6 +33,7 @@ class _PieceTableRowItem {
   final int? filteredSchoolCount;
   final String? regionName;
   final List<DynamicZonePieceGroup>? regionZones;
+  final Map<int, double>? godownStocks;
 
   const _PieceTableRowItem._({
     required this.type,
@@ -40,6 +43,7 @@ class _PieceTableRowItem {
     this.filteredSchoolCount,
     this.regionName,
     this.regionZones,
+    this.godownStocks,
   });
 
   factory _PieceTableRowItem.zoneBanner({
@@ -70,6 +74,16 @@ class _PieceTableRowItem {
       _PieceTableRowItem._(
         type: _PieceTableRowType.zoneSubtotal,
         group: group,
+      );
+
+  factory _PieceTableRowItem.directorateGodown({
+    required String regionName,
+    required Map<int, double> godownStocks,
+  }) =>
+      _PieceTableRowItem._(
+        type: _PieceTableRowType.directorateGodown,
+        regionName: regionName,
+        godownStocks: godownStocks,
       );
 
   const _PieceTableRowItem.grandTotal()
@@ -165,6 +179,108 @@ class _SchoolWisePiecesReportScreenState
     'Yanam',
   ];
 
+  final Map<String, String> _directorateNames = {};
+
+  Future<void> _loadDirectorateNames() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (var r in _regions) {
+        if (r == 'All Regions') continue;
+        final saved = prefs.getString('directorate_display_name_$r');
+        if (saved != null && saved.trim().isNotEmpty) {
+          _directorateNames[r] = saved.trim();
+        } else {
+          _directorateNames[r] = 'DIRECTORATE OF ${r.toUpperCase()}';
+        }
+      }
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  void _showEditDirectorateNameDialog(String regionName) {
+    final currentName = _directorateNames[regionName] ?? 'DIRECTORATE OF ${regionName.toUpperCase()}';
+    final ctrl = TextEditingController(text: currentName);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Row(
+          children: [
+            const Icon(Icons.edit_note, color: AppTheme.primaryNavy),
+            const SizedBox(width: 8),
+            Text('Edit Directorate Name ($regionName)'),
+          ],
+        ),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Customize the authority display name for the Godown Stock row in the $regionName statement:',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                decoration: InputDecoration(
+                  labelText: 'Directorate Display Name',
+                  hintText: 'e.g. DIRECTORATE OF ${regionName.toUpperCase()}',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  prefixIcon: const Icon(Icons.account_balance),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primaryNavy,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () async {
+              final newName = ctrl.text.trim();
+              if (newName.isNotEmpty) {
+                try {
+                  final prefs = await SharedPreferences.getInstance();
+                  await prefs.setString('directorate_display_name_$regionName', newName);
+                } catch (_) {}
+                if (mounted) {
+                  setState(() {
+                    _directorateNames[regionName] = newName;
+                  });
+                  Navigator.pop(ctx);
+                  AppSnackBar.showSuccess(context, 'Directorate name updated to "$newName"');
+                }
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _resolveRegionName(DynamicZonePieceGroup group) {
+    final reg = group.regionName.trim().toLowerCase();
+    if (reg.contains('karaikal') || reg.contains('kkl')) return 'Karaikal';
+    if (reg.contains('mahe')) return 'Mahe';
+    if (reg.contains('yanam')) return 'Yanam';
+    if (reg.contains('puducherry') || reg.contains('pdy') || reg.contains('pondy')) {
+      return 'Puducherry';
+    }
+
+    final zLower = group.zoneName.toLowerCase();
+    if (zLower.contains('karaikal') || zLower.contains('kkl')) return 'Karaikal';
+    if (zLower.contains('mahe')) return 'Mahe';
+    if (zLower.contains('yanam')) return 'Yanam';
+    return 'Puducherry';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -173,6 +289,7 @@ class _SchoolWisePiecesReportScreenState
     _isActualMode = widget.initialIsActual;
     _selectedRegion = widget.initialRegionFilter ?? 'All Regions';
     _selectedZone = widget.initialZoneFilter ?? 'All Zones';
+    _loadDirectorateNames();
     _loadData();
   }
 
@@ -848,11 +965,16 @@ class _SchoolWisePiecesReportScreenState
   ) {
     final List<_PieceTableRowItem> items = [];
 
-    for (var group in res.zoneGroups) {
+    final visibleGroups = res.zoneGroups.where((group) {
       if (_selectedZone != 'All Zones' &&
           group.zoneName.toUpperCase().trim() != _selectedZone.toUpperCase().trim()) {
-        continue;
+        return false;
       }
+      return true;
+    }).toList();
+
+    for (int gIdx = 0; gIdx < visibleGroups.length; gIdx++) {
+      final group = visibleGroups[gIdx];
 
       final filteredSchools = searchQuery.isEmpty
           ? group.schools
@@ -883,6 +1005,20 @@ class _SchoolWisePiecesReportScreenState
 
       // 3. Zone Subtotal Row
       items.add(_PieceTableRowItem.zoneSubtotal(group: group));
+
+      // 4. Region Directorate Godown Row (inserted right after the last zone of the region!)
+      final currentRegion = _resolveRegionName(group);
+      final isLastZoneOfRegion = (gIdx == visibleGroups.length - 1) ||
+          (_resolveRegionName(visibleGroups[gIdx + 1]) != currentRegion);
+
+      if (isLastZoneOfRegion &&
+          (_selectedRegion == 'All Regions' || _selectedRegion == currentRegion)) {
+        final godownStockMap = res.getRegionalStockMap(currentRegion);
+        items.add(_PieceTableRowItem.directorateGodown(
+          regionName: currentRegion,
+          godownStocks: godownStockMap,
+        ));
+      }
     }
 
     // 4. Overall Grand Total Row
@@ -992,6 +1128,12 @@ class _SchoolWisePiecesReportScreenState
                           );
                         case _PieceTableRowType.zoneSubtotal:
                           return _buildZoneSubtotalRow(item.group!, dynCols);
+                        case _PieceTableRowType.directorateGodown:
+                          return _buildDirectorateGodownRow(
+                            item.regionName ?? 'Puducherry',
+                            item.godownStocks ?? {},
+                            dynCols,
+                          );
                         case _PieceTableRowType.grandTotal:
                           return _buildOverallGrandTotalRow(dynCols);
                         case _PieceTableRowType.summarySectionBanner:
@@ -1090,16 +1232,19 @@ class _SchoolWisePiecesReportScreenState
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Tier 1: Super Headers (OEBC / SC / Grand Total Spans)
+              // Tier 1: Super Headers (OEBC / SC / Indent / Grand Total Spans)
               Row(
                 children: tier1Spans.map((span) {
                   final title = span['title'] as String;
                   final width = span['width'] as double;
                   final isSc = title.toUpperCase().contains('SC');
                   final isGt = title.toUpperCase().contains('GRAND TOTAL');
+                  final isIndent = title.toUpperCase().contains('INDENT');
                   final bg = isGt
                       ? const Color(0xFF059669)
-                      : (isSc ? const Color(0xFFD97706) : const Color(0xFF2563EB));
+                      : (isIndent
+                          ? const Color(0xFF8B5CF6)
+                          : (isSc ? const Color(0xFFD97706) : const Color(0xFF2563EB)));
                   return _buildHeaderCell(
                     title,
                     width: width,
@@ -1109,7 +1254,7 @@ class _SchoolWisePiecesReportScreenState
                 }).toList(),
               ),
 
-              // Tier 2: Standard Headers (Class 1 ... Class 11, Class 11 ACC, etc.)
+              // Tier 2: Standard Headers (Class 1 ... Class 11, Note 1..5, etc.)
               Row(
                 children: tier2Spans.map((span) {
                   final title = span['title'] as String;
@@ -1117,9 +1262,12 @@ class _SchoolWisePiecesReportScreenState
                   final tier1 = span['tier1'] as String? ?? '';
                   final isSc = tier1.toUpperCase().contains('SC');
                   final isGt = tier1.toUpperCase().contains('GRAND TOTAL');
+                  final isIndent = tier1.toUpperCase().contains('INDENT');
                   final bg = isGt
                       ? const Color(0xFF047857)
-                      : (isSc ? const Color(0xFFB45309) : const Color(0xFF1D4ED8));
+                      : (isIndent
+                          ? const Color(0xFF7C3AED)
+                          : (isSc ? const Color(0xFFB45309) : const Color(0xFF1D4ED8)));
                   return _buildHeaderCell(
                     title,
                     width: width,
@@ -1133,9 +1281,12 @@ class _SchoolWisePiecesReportScreenState
                 children: dynCols.map((col) {
                   final isSc = col.tier1Header.toUpperCase().contains('SC');
                   final isGt = col.tier1Header.toUpperCase().contains('GRAND TOTAL');
+                  final isIndent = col.tier1Header.toUpperCase().contains('INDENT');
                   final bg = isGt
                       ? const Color(0xFF065F46)
-                      : (isSc ? const Color(0xFF92400E) : const Color(0xFF1E40AF));
+                      : (isIndent
+                          ? const Color(0xFF6D28D9)
+                          : (isSc ? const Color(0xFF92400E) : const Color(0xFF1E40AF)));
                   final text = col.tier0Rate.isNotEmpty && col.tier0Rate != '0'
                       ? '${col.tier3Header}\n(${col.tier0Rate} pc)'
                       : col.tier3Header;
@@ -1330,10 +1481,13 @@ class _SchoolWisePiecesReportScreenState
           ...dynCols.map((col) {
             final isSc = col.tier1Header.toUpperCase().contains('SC');
             final isGt = col.tier1Header.toUpperCase().contains('GRAND TOTAL');
+            final isIndent = col.type == DynamicPieceColumnType.indentSummary;
             final isCount = col.type == DynamicPieceColumnType.studentCount;
             Color? bg;
             if (isGt) {
               bg = const Color(0xFF10B981).withOpacity(0.12);
+            } else if (isIndent) {
+              bg = const Color(0xFFF3E8FF);
             } else if (isSc) {
               bg = isCount ? const Color(0xFFFFFBEB) : const Color(0xFFFEF3C7);
             } else {
@@ -1342,7 +1496,9 @@ class _SchoolWisePiecesReportScreenState
             return _buildDataCell(
               col.getSchoolDisplayValue(s),
               width: col.columnWidth,
-              isBold: col.type == DynamicPieceColumnType.casteTotal || col.type == DynamicPieceColumnType.grandTotal,
+              isBold: col.type == DynamicPieceColumnType.casteTotal ||
+                  col.type == DynamicPieceColumnType.grandTotal ||
+                  isIndent,
               bgColor: bg,
               fontSize: 10,
             );
@@ -1391,9 +1547,12 @@ class _SchoolWisePiecesReportScreenState
           ...dynCols.map((col) {
             final isSc = col.tier1Header.toUpperCase().contains('SC');
             final isGt = col.tier1Header.toUpperCase().contains('GRAND TOTAL');
+            final isIndent = col.type == DynamicPieceColumnType.indentSummary;
             Color? bg;
             if (isGt) {
               bg = const Color(0xFF10B981).withOpacity(0.20);
+            } else if (isIndent) {
+              bg = const Color(0xFFE9D5FF);
             } else if (isSc) {
               bg = const Color(0xFFFDE68A);
             } else {
@@ -1404,6 +1563,108 @@ class _SchoolWisePiecesReportScreenState
               width: col.columnWidth,
               isBold: true,
               bgColor: bg,
+              fontSize: 10,
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDirectorateGodownRow(
+    String regionName,
+    Map<int, double> godownStocks,
+    List<DynamicPieceColumnDefinition> dynCols,
+  ) {
+    final customName =
+        _directorateNames[regionName] ?? 'DIRECTORATE OF ${regionName.toUpperCase()}';
+    final totalGodownPieces =
+        godownStocks.values.fold<double>(0.0, (sum, val) => sum + val);
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFFFAF5FF),
+        border: Border(
+          top: BorderSide(color: Color(0xFF8B5CF6), width: 1.5),
+          bottom: BorderSide(color: Color(0xFF8B5CF6), width: 1.5),
+        ),
+      ),
+      child: Row(
+        children: [
+          _buildDataCell('🏛️', width: 45, fontSize: 13),
+          _buildDataCell(
+            'CENTRAL GODOWN\n($regionName Region)',
+            width: 200,
+            isBold: true,
+            fontSize: 10,
+            textColor: const Color(0xFF6B21A8),
+          ),
+          _buildDataCell(
+            'Godown Reserve',
+            width: 120,
+            isBold: true,
+            fontSize: 10,
+            textColor: const Color(0xFF7C3AED),
+          ),
+          Container(
+            width: 240,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            alignment: Alignment.centerLeft,
+            child: InkWell(
+              onTap: () => _showEditDirectorateNameDialog(regionName),
+              borderRadius: BorderRadius.circular(4),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        customName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 11,
+                          color: Color(0xFF581C87),
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.edit_note, size: 16, color: Color(0xFF7C3AED)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          ...dynCols.map((col) {
+            final isGt = col.tier1Header.toUpperCase().contains('GRAND TOTAL');
+            final isIndent = col.type == DynamicPieceColumnType.indentSummary;
+
+            String displayVal = '-';
+            Color? bg;
+            Color? textCol;
+
+            if (isGt) {
+              bg = const Color(0xFFD1FAE5);
+              textCol = const Color(0xFF065F46);
+              displayVal = totalGodownPieces > 0
+                  ? totalGodownPieces.round().toString()
+                  : '-';
+            } else if (isIndent) {
+              bg = const Color(0xFFEDE9FE);
+              textCol = const Color(0xFF581C87);
+              if (col.itemId != null) {
+                final pcs = godownStocks[col.itemId] ?? 0.0;
+                displayVal = pcs > 0 ? pcs.round().toString() : '-';
+              }
+            }
+
+            return _buildDataCell(
+              displayVal,
+              width: col.columnWidth,
+              isBold: isGt || isIndent,
+              bgColor: bg,
+              textColor: textCol,
               fontSize: 10,
             );
           }),

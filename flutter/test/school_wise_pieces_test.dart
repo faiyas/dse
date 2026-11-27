@@ -147,4 +147,56 @@ void main() {
     expect(shoeBagSanction.statement1.rows.length >= 1, isTrue);
     expect(shoeBagSanction.totalSanctionCost, greaterThan(0));
   });
+
+  test('School-Wise Pieces Requirement Report Master Indent Summary & Regional Godown Stocks', () async {
+    final reportService = ReportService();
+    final ayRepo = AcademicYearRepository();
+
+    final ays = await ayRepo.getAllAcademicYears();
+    expect(ays, isNotEmpty);
+    final ayId = ays.first.id;
+
+    final result = await reportService.generateSchoolWisePiecesRequirementReport(
+      academicYearId: ayId,
+      reportType: SchoolWisePiecesType.exerciseNotebook,
+    );
+
+    // Verify dynamic columns contain Master Indent Summary columns
+    final cols = result.buildDynamicColumns(includeCounts: true, includePieces: true);
+    final indentCols = cols.where((c) => c.type == DynamicPieceColumnType.indentSummary).toList();
+    expect(indentCols, isNotEmpty);
+    print('Found ${indentCols.length} Master Indent Summary Columns:');
+    for (var col in indentCols) {
+      print('  ${col.tier2Header} -> ${col.tier3Header} (itemId: ${col.itemId})');
+      expect(col.tier1Header, 'MASTER INDENT SUMMARY (PIECES)');
+    }
+
+    // Verify first school has indent piece counts calculated
+    final firstSchool = result.zoneGroups.first.schools.first;
+    for (var col in indentCols) {
+      final val = col.getSchoolRawValue(firstSchool);
+      expect(val, isA<num>());
+    }
+
+    // Verify Regional Godown Stocks map is initialized from DB
+    expect(result.regionalGodownStocks, isNotNull);
+    print('Regional Godown Stocks Map keys: ${result.regionalGodownStocks.keys.toList()}');
+    for (var reg in result.regionalGodownStocks.keys) {
+      final stockMap = result.regionalGodownStocks[reg]!;
+      print('  Region $reg has ${stockMap.length} stock entries: $stockMap');
+    }
+
+    // Verify Grand Total includes Godown stock correctly
+    expect(result.totalPiecesWithGodown, greaterThanOrEqualTo(result.totalPieces));
+
+    // Verify case-insensitive lookup for both TitleCase and UPPERCASE
+    final pdyStock1 = result.getRegionalStockMap('Puducherry');
+    final pdyStock2 = result.getRegionalStockMap('PUDUCHERRY');
+    expect(pdyStock1, isNotEmpty);
+    expect(pdyStock2, isNotEmpty);
+    expect(pdyStock1, equals(pdyStock2));
+    expect(pdyStock1[500], 2301.0); // Note 1: Fourlined
+    expect(pdyStock1[504], 6674.0); // Note 2: Shortsize Ruled 120p
+    print('Puducherry Godown Stock successfully resolved via getRegionalStockMap (Fourlined: ${pdyStock1[500]}, Shortsize: ${pdyStock1[504]})');
+  });
 }

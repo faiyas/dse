@@ -9684,6 +9684,46 @@ class ExcelService {
       horizontalAlign: HorizontalAlign.Center,
       verticalAlign: VerticalAlign.Center,
     );
+    final indentSuperStyle = CellStyle(
+      backgroundColorHex: ExcelColor.fromHexString('#7C3AED'),
+      fontColorHex: ExcelColor.white,
+      bold: true,
+      fontSize: 11,
+      horizontalAlign: HorizontalAlign.Center,
+      verticalAlign: VerticalAlign.Center,
+    );
+    final indentSubStyle = CellStyle(
+      backgroundColorHex: ExcelColor.fromHexString('#8B5CF6'),
+      fontColorHex: ExcelColor.white,
+      bold: true,
+      fontSize: 10,
+      horizontalAlign: HorizontalAlign.Center,
+      verticalAlign: VerticalAlign.Center,
+    );
+    final indentItemStyle = CellStyle(
+      backgroundColorHex: ExcelColor.fromHexString('#6D28D9'),
+      fontColorHex: ExcelColor.white,
+      bold: true,
+      fontSize: 10,
+      horizontalAlign: HorizontalAlign.Center,
+      verticalAlign: VerticalAlign.Center,
+    );
+    final indentDataNumStyle = CellStyle(
+      backgroundColorHex: ExcelColor.fromHexString('#FAF5FF'),
+      fontColorHex: ExcelColor.fromHexString('#6B21A8'),
+      bold: true,
+      fontSize: 10,
+      horizontalAlign: HorizontalAlign.Right,
+      verticalAlign: VerticalAlign.Center,
+    );
+    final indentSubtotalNumStyle = CellStyle(
+      backgroundColorHex: ExcelColor.fromHexString('#EDE9FE'),
+      fontColorHex: ExcelColor.fromHexString('#581C87'),
+      bold: true,
+      fontSize: 10,
+      horizontalAlign: HorizontalAlign.Right,
+      verticalAlign: VerticalAlign.Center,
+    );
     final bannerStyle = CellStyle(
       backgroundColorHex: ExcelColor.fromHexString('#E2E8F0'),
       fontColorHex: ExcelColor.fromHexString('#0F172A'),
@@ -9873,13 +9913,22 @@ class ExcelService {
       final colIndex = 4 + i;
       final isSc = col.tier1Header.toUpperCase().contains('SC');
       final isGt = col.tier1Header.toUpperCase().contains('GRAND TOTAL');
+      final isIndent = col.tier1Header.toUpperCase().contains('INDENT');
       final sStyle = isGt
           ? gtSuperStyle
-          : (isSc ? scSuperStyle : oebcSuperStyle);
-      final subStyle = isGt ? gtSubStyle : (isSc ? scSubStyle : oebcSubStyle);
+          : (isIndent
+              ? indentSuperStyle
+              : (isSc ? scSuperStyle : oebcSuperStyle));
+      final subStyle = isGt
+          ? gtSubStyle
+          : (isIndent
+              ? indentSubStyle
+              : (isSc ? scSubStyle : oebcSubStyle));
       final itemStyle = isGt
           ? gtItemStyle
-          : (isSc ? scItemStyle : oebcItemStyle);
+          : (isIndent
+              ? indentItemStyle
+              : (isSc ? scItemStyle : oebcItemStyle));
 
       sheet
               .cell(
@@ -9950,21 +9999,52 @@ class ExcelService {
     int globalIndex = 1;
     int totalExportedSchools = 0;
 
-    for (var group in reportResult.zoneGroups) {
+    String resolveRegion(String zoneName, String regName) {
+      final reg = regName.trim().toLowerCase();
+      if (reg.contains('karaikal') || reg.contains('kkl')) return 'Karaikal';
+      if (reg.contains('mahe')) return 'Mahe';
+      if (reg.contains('yanam')) return 'Yanam';
+      if (reg.contains('puducherry') || reg.contains('pdy') || reg.contains('pondy')) {
+        return 'Puducherry';
+      }
+
+      final zLower = zoneName.toLowerCase();
+      if (zLower.contains('karaikal') || zLower.contains('kkl')) return 'Karaikal';
+      if (zLower.contains('mahe')) return 'Mahe';
+      if (zLower.contains('yanam')) return 'Yanam';
+      return 'Puducherry';
+    }
+
+    final filteredGroups = reportResult.zoneGroups.where((group) {
       if (zoneFilter != null &&
           zoneFilter.isNotEmpty &&
           zoneFilter != 'All Zones' &&
           group.zoneName.toUpperCase().trim() !=
               zoneFilter.toUpperCase().trim()) {
-        continue;
+        return false;
       }
       if (regionFilter != null &&
           regionFilter.isNotEmpty &&
           regionFilter != 'All Regions' &&
           group.regionName.toUpperCase().trim() !=
               regionFilter.toUpperCase().trim()) {
-        continue;
+        return false;
       }
+      final activeSchools = hideDisabledSchools
+          ? group.schools.where((school) {
+              if (school.totalStudents <= 0) return false;
+              final hasDemand = dynCols.any((col) {
+                final rawVal = col.getSchoolRawValue(school);
+                return rawVal is num && rawVal > 0;
+              });
+              return hasDemand;
+            }).toList()
+          : group.schools;
+      return activeSchools.isNotEmpty;
+    }).toList();
+
+    for (int gIdx = 0; gIdx < filteredGroups.length; gIdx++) {
+      final group = filteredGroups[gIdx];
 
       // Filter out fully disabled / zero-demand schools if hideDisabledSchools is true
       final activeSchools = hideDisabledSchools
@@ -10089,6 +10169,8 @@ class ExcelService {
 
         for (int c = 4; c < totalCols; c++) {
           final cellVal = rowCells[c];
+          final colDef = dynCols[c - 4];
+          final isIndent = colDef.type == DynamicPieceColumnType.indentSummary;
           sheet
                   .cell(
                     CellIndex.indexByColumnRow(
@@ -10098,8 +10180,8 @@ class ExcelService {
                   )
                   .cellStyle =
               (cellVal is IntCellValue || cellVal is DoubleCellValue)
-              ? dataRightStyle
-              : dataCenterStyle;
+                  ? (isIndent ? indentDataNumStyle : dataRightStyle)
+                  : dataCenterStyle;
         }
         curRowIdx++;
       }
@@ -10163,6 +10245,8 @@ class ExcelService {
           subtotalLabelStyle;
 
       for (int c = 4; c < totalCols; c++) {
+        final colDef = dynCols[c - 4];
+        final isIndent = colDef.type == DynamicPieceColumnType.indentSummary;
         sheet
                 .cell(
                   CellIndex.indexByColumnRow(
@@ -10171,9 +10255,71 @@ class ExcelService {
                   ),
                 )
                 .cellStyle =
-            subtotalNumStyle;
+            isIndent ? indentSubtotalNumStyle : subtotalNumStyle;
       }
       curRowIdx++;
+
+      // Region Directorate Godown Row (inserted right after the last zone of the region!)
+      final currentRegion = resolveRegion(group.zoneName, group.regionName);
+      final isLastZoneOfRegion = (gIdx == filteredGroups.length - 1) ||
+          (resolveRegion(filteredGroups[gIdx + 1].zoneName, filteredGroups[gIdx + 1].regionName) != currentRegion);
+
+      if (isLastZoneOfRegion &&
+          (regionFilter == null || regionFilter.isEmpty || regionFilter == 'All Regions' || regionFilter == currentRegion)) {
+        final godownStockMap = reportResult.getRegionalStockMap(currentRegion);
+        final totalGodownPieces = godownStockMap.values.fold<double>(0.0, (sum, val) => sum + val);
+
+        final godownLabelStyle = CellStyle(
+          backgroundColorHex: ExcelColor.fromHexString('#FAF5FF'),
+          fontColorHex: ExcelColor.fromHexString('#6B21A8'),
+          bold: true,
+          fontSize: 10,
+          horizontalAlign: HorizontalAlign.Left,
+          verticalAlign: VerticalAlign.Center,
+        );
+        final godownNumStyle = CellStyle(
+          backgroundColorHex: ExcelColor.fromHexString('#FAF5FF'),
+          fontColorHex: ExcelColor.fromHexString('#581C87'),
+          bold: true,
+          fontSize: 10,
+          horizontalAlign: HorizontalAlign.Right,
+          verticalAlign: VerticalAlign.Center,
+        );
+
+        final List<CellValue> godownRow = [
+          TextCellValue('🏛️'),
+          TextCellValue('CENTRAL GODOWN ($currentRegion Region)'),
+          TextCellValue('Godown Reserve'),
+          TextCellValue('DIRECTORATE OF ${currentRegion.toUpperCase()}'),
+        ];
+
+        for (var col in dynCols) {
+          final isGt = col.tier1Header.toUpperCase().contains('GRAND TOTAL');
+          final isIndent = col.type == DynamicPieceColumnType.indentSummary;
+          if (isGt) {
+            godownRow.add(totalGodownPieces > 0 ? IntCellValue(totalGodownPieces.round()) : TextCellValue('-'));
+          } else if (isIndent && col.itemId != null) {
+            final pcs = godownStockMap[col.itemId] ?? 0.0;
+            godownRow.add(pcs > 0 ? IntCellValue(pcs.round()) : TextCellValue('-'));
+          } else {
+            godownRow.add(TextCellValue('-'));
+          }
+        }
+
+        sheet.appendRow(godownRow);
+        sheet.setRowHeight(curRowIdx, 22.0);
+        sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: curRowIdx)).cellStyle = dataCenterStyle;
+        sheet.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: curRowIdx)).cellStyle = godownLabelStyle;
+        sheet.cell(CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: curRowIdx)).cellStyle = godownLabelStyle;
+        sheet.cell(CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: curRowIdx)).cellStyle = godownLabelStyle;
+
+        for (int c = 4; c < totalCols; c++) {
+          final cellVal = godownRow[c];
+          sheet.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: curRowIdx)).cellStyle =
+              (cellVal is IntCellValue || cellVal is DoubleCellValue) ? godownNumStyle : dataCenterStyle;
+        }
+        curRowIdx++;
+      }
 
       // Blank separator between zones
       sheet.appendRow([TextCellValue('')]);

@@ -6170,6 +6170,43 @@ class ReportService {
         break;
     }
 
+    // Fetch regional godown stocks dynamically from directorate_godown_stocks in SQLite DB
+    final Map<String, Map<int, double>> regionalGodownStocks = {};
+    try {
+      String schemeTypeStr = '';
+      if (reportType == SchoolWisePiecesType.exerciseNotebook) {
+        schemeTypeStr = 'EXERCISE_NOTEBOOK';
+      } else if (reportType == SchoolWisePiecesType.cursiveNotebook) {
+        schemeTypeStr = 'CURSIVE_NOTEBOOK';
+      } else if (reportType == SchoolWisePiecesType.notebook) {
+        schemeTypeStr = 'EXERCISE_NOTEBOOK';
+      } else if (reportType == SchoolWisePiecesType.samacheer) {
+        schemeTypeStr = 'SAMACHEER';
+      } else if (reportType == SchoolWisePiecesType.ncert) {
+        schemeTypeStr = 'NCERT';
+      } else if (reportType == SchoolWisePiecesType.shoes ||
+          reportType == SchoolWisePiecesType.bags ||
+          reportType == SchoolWisePiecesType.shoesAndBags) {
+        schemeTypeStr = 'SHOE_BAG';
+      }
+
+      if (schemeTypeStr.isNotEmpty) {
+        final stockRows = await db.query(
+          'directorate_godown_stocks',
+          where: 'academic_year_id = ? AND UPPER(scheme_type) = ?',
+          whereArgs: [academicYearId, schemeTypeStr],
+        );
+        for (var sr in stockRows) {
+          final reg = (sr['region_name'] as String? ?? '').trim();
+          final itemId = sr['item_id'] as int? ?? 0;
+          final qty = (sr['total_available_qty'] as num? ?? sr['report_buffer_qty'] as num? ?? 0.0).toDouble();
+          if (reg.isNotEmpty && itemId > 0) {
+            regionalGodownStocks.putIfAbsent(reg, () => {})[itemId] = qty;
+          }
+        }
+      }
+    } catch (_) {}
+
     return SchoolWisePiecesRequirementReportResult(
       reportType: reportType,
       title: titlePrefix,
@@ -6195,6 +6232,7 @@ class ReportService {
       overallCasteTotalStudents: overallCasteTotalStudents,
       overallClassGrandPieces: overallClassGrandPieces,
       piecesPerClass: piecesPerClass,
+      regionalGodownStocks: regionalGodownStocks,
       totalSchools: totalSchools,
       totalBeneficiaries: totalBeneficiaries,
       totalPieces: totalPieces,

@@ -257,6 +257,19 @@ class DynamicSchoolPieceRow {
     }
     return itemPieces[casteId]?[itemId] ?? itemPieces[casteId]?['$itemId'] ?? 0;
   }
+
+  int getSchoolOverallItemPieces(int itemId) {
+    int total = 0;
+    for (var casteMap in itemPieces.values) {
+      for (var entry in casteMap.entries) {
+        final key = entry.key.toString();
+        if (key == '$itemId' || key.startsWith('${itemId}_')) {
+          total += entry.value;
+        }
+      }
+    }
+    return total;
+  }
 }
 
 class DynamicZonePieceGroup {
@@ -313,6 +326,19 @@ class DynamicZonePieceGroup {
         zoneItemPieces[casteId]?['$itemId'] ??
         0;
   }
+
+  int getZoneOverallItemPieces(int itemId) {
+    int total = 0;
+    for (var casteMap in zoneItemPieces.values) {
+      for (var entry in casteMap.entries) {
+        final key = entry.key.toString();
+        if (key == '$itemId' || key.startsWith('${itemId}_')) {
+          total += entry.value;
+        }
+      }
+    }
+    return total;
+  }
 }
 
 class SchoolWisePiecesRequirementReportResult {
@@ -336,6 +362,9 @@ class SchoolWisePiecesRequirementReportResult {
 
   final Map<int, int> piecesPerClass;
 
+  // [regionName][itemId] -> godown stock quantity from directorate_godown_stocks
+  final Map<String, Map<int, double>> regionalGodownStocks;
+
   final int totalSchools;
   final int totalBeneficiaries;
   final int totalPieces;
@@ -357,6 +386,7 @@ class SchoolWisePiecesRequirementReportResult {
     required this.overallCasteTotalStudents,
     required this.overallClassGrandPieces,
     this.piecesPerClass = const {},
+    this.regionalGodownStocks = const {},
     required this.totalSchools,
     required this.totalBeneficiaries,
     required this.totalPieces,
@@ -382,6 +412,56 @@ class SchoolWisePiecesRequirementReportResult {
         0;
   }
 
+  int getOverallItemPieces(int itemId) {
+    int total = 0;
+    for (var casteMap in overallItemPieces.values) {
+      for (var entry in casteMap.entries) {
+        final key = entry.key.toString();
+        if (key == '$itemId' || key.startsWith('${itemId}_')) {
+          total += entry.value;
+        }
+      }
+    }
+    return total;
+  }
+
+  Map<int, double> getRegionalStockMap(String regionName) {
+    final target = regionName.trim().toLowerCase();
+    for (var entry in regionalGodownStocks.entries) {
+      if (entry.key.trim().toLowerCase() == target) {
+        return entry.value;
+      }
+    }
+    for (var entry in regionalGodownStocks.entries) {
+      final k = entry.key.trim().toLowerCase();
+      if (k == 'all regions') continue;
+      if (target.contains(k) || k.contains(target)) {
+        return entry.value;
+      }
+    }
+    return {};
+  }
+
+  int getOverallItemPiecesWithGodown(int itemId) {
+    int total = getOverallItemPieces(itemId);
+    for (var entry in regionalGodownStocks.entries) {
+      if (entry.key.trim().toLowerCase() == 'all regions') continue;
+      total += (entry.value[itemId] ?? 0.0).round();
+    }
+    return total;
+  }
+
+  int get totalPiecesWithGodown {
+    int total = totalPieces;
+    for (var entry in regionalGodownStocks.entries) {
+      if (entry.key.trim().toLowerCase() == 'all regions') continue;
+      for (var q in entry.value.values) {
+        total += q.round();
+      }
+    }
+    return total;
+  }
+
   /// Builds dynamic column definitions with Tier 0 database piece rates and itemized books/notebooks
   List<DynamicPieceColumnDefinition> buildDynamicColumns({
     bool includeCounts = true,
@@ -391,7 +471,6 @@ class SchoolWisePiecesRequirementReportResult {
 
     for (var caste in casteCategories) {
       final cCode = caste.code;
-      final isSc = cCode.toUpperCase().contains('SC');
 
       // 1. Student Counts by Standard
       if (includeCounts) {
@@ -862,7 +941,57 @@ class SchoolWisePiecesRequirementReportResult {
       }
     }
 
-    // 3. State Grand Total Pieces Column
+    // 3. Master Indent Summary Columns (One column per unique indent item across the entire scheme)
+    if (includePieces && schemeItems.isNotEmpty) {
+      final seenIndentIds = <int>{};
+      final uniqueIndents = <DynamicSchemeItem>[];
+      for (var it in schemeItems) {
+        if (!seenIndentIds.contains(it.id)) {
+          seenIndentIds.add(it.id);
+          uniqueIndents.add(it);
+        }
+      }
+
+      final isNb = reportType == SchoolWisePiecesType.exerciseNotebook ||
+          reportType == SchoolWisePiecesType.cursiveNotebook ||
+          reportType == SchoolWisePiecesType.notebook;
+
+      for (int idx = 0; idx < uniqueIndents.length; idx++) {
+        final it = uniqueIndents[idx];
+        final indentLabel = isNb ? 'NOTE ${idx + 1}' : 'BOOK ${idx + 1}';
+
+        cols.add(
+          DynamicPieceColumnDefinition(
+            id: 'indent_summary_${it.id}',
+            type: DynamicPieceColumnType.indentSummary,
+            tier0Rate: '',
+            tier1Header: 'MASTER INDENT SUMMARY (PIECES)',
+            tier2Header: indentLabel,
+            tier3Header: it.name,
+            columnWidth: 105.0,
+            itemId: it.id,
+            getSchoolRawValue: (r) => r.getSchoolOverallItemPieces(it.id),
+            getSchoolDisplayValue: (r) {
+              final v = r.getSchoolOverallItemPieces(it.id);
+              return v > 0 ? '$v' : '-';
+            },
+            getZoneRawValue: (g) => g.getZoneOverallItemPieces(it.id),
+            getZoneDisplayValue: (g) {
+              final v = g.getZoneOverallItemPieces(it.id);
+              return v > 0 ? '$v' : '-';
+            },
+            getOverallRawValue: (res) => res.getOverallItemPiecesWithGodown(it.id),
+            getOverallDisplayValue: (res) {
+              final v = res.getOverallItemPiecesWithGodown(it.id);
+              return v > 0 ? '$v' : '-';
+            },
+            getGodownStock: (reg, res) => res.getRegionalStockMap(reg)[it.id] ?? 0.0,
+          ),
+        );
+      }
+    }
+
+    // 4. State Grand Total Pieces Column
     if (includePieces) {
       cols.add(
         DynamicPieceColumnDefinition(
@@ -883,10 +1012,20 @@ class SchoolWisePiecesRequirementReportResult {
             final v = g.zoneGrandTotalPieces;
             return v > 0 ? '$v' : '-';
           },
-          getOverallRawValue: (res) => res.totalPieces,
+          getOverallRawValue: (res) => res.totalPiecesWithGodown,
           getOverallDisplayValue: (res) {
-            final v = res.totalPieces;
+            final v = res.totalPiecesWithGodown;
             return v > 0 ? '$v' : '-';
+          },
+          getGodownStock: (reg, res) {
+            double total = 0.0;
+            final regMap = res.regionalGodownStocks[reg];
+            if (regMap != null) {
+              for (var q in regMap.values) {
+                total += q;
+              }
+            }
+            return total;
           },
         ),
       );
@@ -896,7 +1035,7 @@ class SchoolWisePiecesRequirementReportResult {
   }
 }
 
-enum DynamicPieceColumnType { studentCount, pieces, casteTotal, grandTotal }
+enum DynamicPieceColumnType { studentCount, pieces, casteTotal, grandTotal, indentSummary }
 
 class DynamicPieceColumnDefinition {
   final String id;
@@ -921,6 +1060,8 @@ class DynamicPieceColumnDefinition {
   final String Function(SchoolWisePiecesRequirementReportResult result)
   getOverallDisplayValue;
 
+  final double Function(String regionName, SchoolWisePiecesRequirementReportResult result)? getGodownStock;
+
   const DynamicPieceColumnDefinition({
     required this.id,
     required this.type,
@@ -938,5 +1079,6 @@ class DynamicPieceColumnDefinition {
     required this.getZoneDisplayValue,
     required this.getOverallRawValue,
     required this.getOverallDisplayValue,
+    this.getGodownStock,
   });
 }
