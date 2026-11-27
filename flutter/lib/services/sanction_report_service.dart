@@ -399,16 +399,16 @@ class SanctionReportService {
     final int? overcoatItemId = overcoatItem?['id'] as int?;
 
     // Precompute total statewide meters per garment type to apportion stock accurately across statements
-    double computeStateMetersForType(String gType) {
+    double computeStateMetersForType(String gType, {bool oebcOnly = false}) {
       double total = 0.0;
       for (var reg in regions) {
-        final bSc = boysScByRegion[reg]!;
-        final gSc = girlsScByRegion[reg]!;
+        final bSc = oebcOnly ? <int>[] : boysScByRegion[reg]!;
+        final gSc = oebcOnly ? <int>[] : girlsScByRegion[reg]!;
         final bOebc = boysOebcByRegion[reg]!;
         final gOebc = girlsOebcByRegion[reg]!;
         for (int idx = 0; idx < 14; idx++) {
-          final b = bSc[idx] + bOebc[idx];
-          final g = gSc[idx] + gOebc[idx];
+          final b = (oebcOnly ? 0 : bSc[idx]) + bOebc[idx];
+          final g = (oebcOnly ? 0 : gSc[idx]) + gOebc[idx];
           if (gType == 'shirt') {
             total += (b * shirtBoysMeters[idx]) + (g * shirtGirlsMeters[idx]);
           } else if (gType == 'pant_skirt') {
@@ -437,6 +437,13 @@ class SanctionReportService {
       'pant_skirt': computeStateMetersForType('pant_skirt'),
       'chudi': computeStateMetersForType('chudi'),
       'overcoat': computeStateMetersForType('overcoat'),
+    };
+
+    final stateTotalMetersOebc = {
+      'shirt': computeStateMetersForType('shirt', oebcOnly: true),
+      'pant_skirt': computeStateMetersForType('pant_skirt', oebcOnly: true),
+      'chudi': computeStateMetersForType('chudi', oebcOnly: true),
+      'overcoat': computeStateMetersForType('overcoat', oebcOnly: true),
     };
 
     // Helper: Compute Actual Requirement, Stock on Hand, Net Requirement, and Cost
@@ -492,21 +499,22 @@ class SanctionReportService {
       final double totalItemCentralStock = matchedItemId != null ? (itemAvailableStock[matchedItemId] ?? 0.0) : 0.0;
       final double stateTypeTotal = stateTotalMeters[garmentType] ?? 0.0;
 
-      // Central warehouse stock is the overall master stock on hand
-      final double centralStockForRow = (stateTypeTotal > 0 && totalItemCentralStock > 0)
-          ? (totalItemCentralStock * (totReq / stateTypeTotal))
-          : 0.0;
+      // Central warehouse stock is deducted ONLY for OEBC pool (SC pool receives zero stock on hand deduction)
+      final double oebcTypeTotal = stateTotalMetersOebc[garmentType] ?? 0.0;
+      final double centralStockForRow = (isScPool || oebcTypeTotal <= 0 || totalItemCentralStock <= 0)
+          ? 0.0
+          : (totalItemCentralStock * (totReq / oebcTypeTotal));
 
-      final double pudStock = (totReq > 0 && centralStockForRow > 0)
+      final double pudStock = (!isScPool && totReq > 0 && centralStockForRow > 0)
           ? (centralStockForRow * (pudReq / totReq)).clamp(0.0, pudReq)
           : 0.0;
-      final double karStock = (totReq > 0 && centralStockForRow > 0)
+      final double karStock = (!isScPool && totReq > 0 && centralStockForRow > 0)
           ? (centralStockForRow * (karReq / totReq)).clamp(0.0, karReq)
           : 0.0;
-      final double mahStock = (totReq > 0 && centralStockForRow > 0)
+      final double mahStock = (!isScPool && totReq > 0 && centralStockForRow > 0)
           ? (centralStockForRow * (mahReq / totReq)).clamp(0.0, mahReq)
           : 0.0;
-      final double yanStock = (totReq > 0 && centralStockForRow > 0)
+      final double yanStock = (!isScPool && totReq > 0 && centralStockForRow > 0)
           ? (centralStockForRow * (yanReq / totReq)).clamp(0.0, yanReq)
           : 0.0;
       final double totStock = pudStock + karStock + mahStock + yanStock;

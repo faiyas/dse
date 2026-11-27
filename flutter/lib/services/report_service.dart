@@ -2366,12 +2366,14 @@ class ReportService {
       }
 
       // 2. Compute stock deduction, netReq, buffer, finalReq and cost for each region
+      // Stock on hand is dedicated exclusively to OEBC (SC has zero stock deduction)
+      final bool isScCommunity = community.toUpperCase() == 'SC';
       Map<String, Map<String, num>> regionResults = {};
 
       for (var reg in regions) {
         final regKey = reg.toLowerCase();
         final actualReq = groupActuals[regKey] ?? 0;
-        final stock = groupStock[regKey] ?? 0;
+        final stock = isScCommunity ? 0 : (groupStock[regKey] ?? 0);
         final netReq = (actualReq - stock) > 0 ? (actualReq - stock) : 0;
         final regBuffer = getRegionBuffer(regKey);
         final additional = (!isBufferExcluded && netReq > 0 && regBuffer > 0)
@@ -2924,8 +2926,8 @@ class ReportService {
     };
     final nbStockRows = await db.query(
       'warehouse_stock_entries',
-      where: 'academic_year_id = ? AND scheme_type = ?',
-      whereArgs: [academicYearId, 'NOTEBOOK'],
+      where: 'academic_year_id = ? AND UPPER(scheme_type) LIKE ?',
+      whereArgs: [academicYearId, 'NOTEBOOK%'],
     );
     for (var r in nbStockRows) {
       final regName =
@@ -3343,13 +3345,15 @@ class ReportService {
       }
 
       // 2. Compute stock deduction, netReq, buffer, finalReq and cost for each region strictly isolated
+      // Stock on hand is dedicated exclusively to OEBC (SC has zero stock deduction)
+      final bool isScCommunity = community.toUpperCase() == 'SC';
       Map<String, Map<String, num>> regionResults = {};
 
       for (var reg in regions) {
         final regKey = reg.toLowerCase();
         final actualReq = groupActuals[regKey] ?? 0;
-        // Central warehouse is the overall stock on hand
-        final warehouseStock = groupStock[regKey] ?? 0;
+        // Central warehouse is the overall stock on hand, deducted only for OEBC and TOTAL
+        final warehouseStock = isScCommunity ? 0 : (groupStock[regKey] ?? 0);
         final stock = warehouseStock;
         final netReq = (actualReq - stock) > 0 ? (actualReq - stock) : 0;
         final regBuffer = getRegionBuffer(regKey);
@@ -3764,15 +3768,19 @@ class ReportService {
       final rate = (item['rate'] as num).toDouble();
 
       Map<String, Map<String, num>> regionResults = {};
+      final bool isScComm = community.toUpperCase() == 'SC';
       for (var reg in regions) {
         final regKey = reg.toLowerCase();
-        final commKey = (community.toUpperCase() == 'SC')
+        final commKey = isScComm
             ? 'SC'
             : (community.toUpperCase() == 'OEBC' ? 'OEBC' : 'TOTAL');
         final actualReq = regionDemand[regKey]?[commKey] ?? 0;
-        final stock = regionStockById[regKey]?[itemId] ??
-            regionStockByType[regKey]?[typeLower] ??
-            0;
+        // Central warehouse stock on hand is dedicated exclusively to OEBC (SC has zero stock deduction)
+        final stock = isScComm
+            ? 0
+            : (regionStockById[regKey]?[itemId] ??
+                regionStockByType[regKey]?[typeLower] ??
+                0);
         final netReq = (actualReq - stock) > 0 ? (actualReq - stock) : 0;
         final regBuffer = getRegionBuffer(regKey);
         final additional = (netReq > 0 && regBuffer > 0)
