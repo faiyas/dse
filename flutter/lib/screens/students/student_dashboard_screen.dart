@@ -193,21 +193,20 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
         selectedScheme: _selectedScheme,
       );
 
-      if (mounted && path.isNotEmpty) {
-        AppSnackBar.showFileSaved(
-          context,
-          title: 'Student Census statement exported successfully:',
-          filePath: path,
-        );
+      if (mounted) {
+        if (path.isNotEmpty) {
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'Student Census statement exported successfully:',
+            filePath: path,
+          );
+        } else {
+          AppSnackBar.showCancelled(context);
+        }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to export Excel: $e'),
-            backgroundColor: Colors.red.shade700,
-          ),
-        );
+        AppSnackBar.showError(context, 'Failed to export Excel: $e');
       }
     } finally {
       if (mounted) {

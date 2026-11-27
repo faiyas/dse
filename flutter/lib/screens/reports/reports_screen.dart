@@ -1618,18 +1618,26 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         const SizedBox(width: 10),
                         ElevatedButton.icon(
                           onPressed: () async {
-                            final path = await _reportService.exportReportToExcel(
-                              filteredReport,
-                            );
-                            if (path.isNotEmpty && mounted) {
-                              setState(() {
-                                _lastSavedFilePath = path;
-                              });
-                              AppSnackBar.showFileSaved(
-                                context,
-                                title: 'Report saved to Excel:',
-                                filePath: path,
+                            try {
+                              final path = await _reportService.exportReportToExcel(
+                                filteredReport,
                               );
+                              if (mounted) {
+                                if (path.isNotEmpty) {
+                                  setState(() {
+                                    _lastSavedFilePath = path;
+                                  });
+                                  AppSnackBar.showFileSaved(
+                                    context,
+                                    title: 'Report saved to Excel:',
+                                    filePath: path,
+                                  );
+                                } else {
+                                  AppSnackBar.showCancelled(context);
+                                }
+                              }
+                            } catch (e) {
+                              if (mounted) AppSnackBar.showError(context, 'Export failed: $e');
                             }
                           },
                           icon: const Icon(Icons.table_chart, size: 16),
@@ -1641,18 +1649,26 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         const SizedBox(width: 10),
                         OutlinedButton.icon(
                           onPressed: () async {
-                            final path = await _reportService.exportReportToCsv(
-                              filteredReport,
-                            );
-                            if (path.isNotEmpty && mounted) {
-                              setState(() {
-                                _lastSavedFilePath = path;
-                              });
-                              AppSnackBar.showFileSaved(
-                                context,
-                                title: 'Report saved to CSV:',
-                                filePath: path,
+                            try {
+                              final path = await _reportService.exportReportToCsv(
+                                filteredReport,
                               );
+                              if (mounted) {
+                                if (path.isNotEmpty) {
+                                  setState(() {
+                                    _lastSavedFilePath = path;
+                                  });
+                                  AppSnackBar.showFileSaved(
+                                    context,
+                                    title: 'Report saved to CSV:',
+                                    filePath: path,
+                                  );
+                                } else {
+                                  AppSnackBar.showCancelled(context);
+                                }
+                              }
+                            } catch (e) {
+                              if (mounted) AppSnackBar.showError(context, 'Export failed: $e');
                             }
                           },
                           icon: const Icon(Icons.insert_drive_file, size: 16),
@@ -2018,7 +2034,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
           filePath: path,
         );
       } else if (mounted) {
-        AppSnackBar.showInfo(context, 'Export cancelled (file not saved).');
+        AppSnackBar.showCancelled(context);
       }
     } catch (e) {
       if (mounted) {
@@ -2072,7 +2088,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
           filePath: path,
         );
       } else if (mounted) {
-        AppSnackBar.showInfo(context, 'Export cancelled (file not saved).');
+        AppSnackBar.showCancelled(context);
       }
     } catch (e) {
       if (mounted) {

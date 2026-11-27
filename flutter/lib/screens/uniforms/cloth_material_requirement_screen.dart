@@ -128,18 +128,26 @@ class _ClothMaterialRequirementScreenState
 
   Future<void> _exportExcel() async {
     if (_reportResult == null) return;
-    final path = await _excelService.generateOfficialClothMaterialRequirementExcel(
-      _reportResult!,
-      regionFilter: _selectedRegionTab,
-    );
-    if (path.isNotEmpty && mounted) {
-      AppSnackBar.showFileSaved(
-        context,
-        title: 'Official Statement exported to Excel:',
-        filePath: path,
+    try {
+      final path = await _excelService.generateOfficialClothMaterialRequirementExcel(
+        _reportResult!,
+        regionFilter: _selectedRegionTab,
       );
-    } else if (mounted) {
-      AppSnackBar.showInfo(context, 'Export cancelled (file not saved).');
+      if (mounted) {
+        if (path.isNotEmpty) {
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'Official Statement exported to Excel:',
+            filePath: path,
+          );
+        } else {
+          AppSnackBar.showCancelled(context);
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        AppSnackBar.showError(context, 'Export failed: $e');
+      }
     }
   }
 

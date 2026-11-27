@@ -195,21 +195,20 @@ class _ActualComparisonScreenState extends State<ActualComparisonScreen> {
         regionFilter: _selectedRegion != 'All Regions' ? _selectedRegion : null,
         zoneFilter: _selectedZone != 'All Zones' ? _selectedZone : null,
       );
-      if (mounted && path.isNotEmpty) {
-        AppSnackBar.showFileSaved(
-          context,
-          title: 'Estimation vs Actual Excel exported:',
-          filePath: path,
-        );
+      if (mounted) {
+        if (path.isNotEmpty) {
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'Estimation vs Actual Excel exported:',
+            filePath: path,
+          );
+        } else {
+          AppSnackBar.showCancelled(context);
+        }
       }
     } catch (e) {
       if (mounted) {
-        scaffoldMessenger.showSnackBar(
-          SnackBar(
-            content: Text('Export failed: $e'),
-            backgroundColor: AppTheme.errorRed,
-          ),
-        );
+        AppSnackBar.showError(context, 'Export failed: $e');
       }
     } finally {
       if (mounted) setState(() => _isExporting = false);

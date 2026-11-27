@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../../core/app_snackbar.dart';
 import '../../core/app_theme.dart';
 import '../../models/procurement_budget_model.dart';
 import '../../providers/data_mode_provider.dart';
@@ -415,22 +416,18 @@ class _ProcurementBudgetScreenState extends State<ProcurementBudgetScreen> {
         final file = File(outputPath);
         await file.writeAsBytes(bytes);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Excel report successfully saved to $outputPath'),
-              backgroundColor: AppTheme.successGreen,
-            ),
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'Budget report exported to Excel:',
+            filePath: outputPath,
           );
         }
+      } else if (mounted) {
+        AppSnackBar.showCancelled(context);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to export Excel: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
+        AppSnackBar.showError(context, 'Failed to export Excel: $e');
       }
     }
   }
@@ -452,19 +449,18 @@ class _ProcurementBudgetScreenState extends State<ProcurementBudgetScreen> {
         final file = File(path);
         await file.writeAsBytes(bytes);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Feed Input Template exported to: $path (Enter regional values only; the system calculates all totals and balances dynamically).'),
-              backgroundColor: AppTheme.successGreen,
-            ),
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'Feed Input Template exported to:',
+            filePath: path,
           );
         }
+      } else if (mounted) {
+        AppSnackBar.showCancelled(context);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Export template error: $e'), backgroundColor: Colors.redAccent),
-        );
+        AppSnackBar.showError(context, 'Export template error: $e');
       }
     }
   }
@@ -484,29 +480,22 @@ class _ProcurementBudgetScreenState extends State<ProcurementBudgetScreen> {
         if (res['success'] == true) {
           await _loadData(_selectedAyId);
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(res['message'] as String? ?? 'Budget allocations imported successfully!'),
-                backgroundColor: AppTheme.successGreen,
-              ),
+            AppSnackBar.showSuccess(
+              context,
+              res['message'] as String? ?? 'Budget allocations imported successfully!',
             );
           }
         } else {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Import error: ${res['error']}'),
-                backgroundColor: Colors.redAccent,
-              ),
-            );
+            AppSnackBar.showError(context, 'Import error: ${res['error']}');
           }
         }
+      } else if (mounted) {
+        AppSnackBar.showCancelled(context, message: 'Import cancelled: No file selected.');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Import error: $e'), backgroundColor: Colors.redAccent),
-        );
+        AppSnackBar.showError(context, 'Import failed: $e');
       }
     }
   }

@@ -520,9 +520,7 @@ class StatisticsPrintService {
       return filePath;
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('CSV Export Error: $e'), backgroundColor: Colors.red),
-        );
+        AppSnackBar.showError(context, 'CSV Export Error: $e');
       }
       return '';
     }
@@ -660,9 +658,7 @@ class StatisticsPrintService {
       return savePath;
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Excel Export Error: $e'), backgroundColor: Colors.red),
-        );
+        AppSnackBar.showError(context, 'Excel Export Error: $e');
       }
       return '';
     }
@@ -715,9 +711,7 @@ class StatisticsPrintService {
       return savePath;
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Image Export Error: $e'), backgroundColor: Colors.red),
-        );
+        AppSnackBar.showError(context, 'Image Export Error: $e');
       }
       return '';
     }
@@ -865,9 +859,7 @@ class StatisticsPrintService {
       return savePath;
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Multi-Graph Excel Export Error: $e'), backgroundColor: Colors.red),
-        );
+        AppSnackBar.showError(context, 'Multi-Graph Excel Export Error: $e');
       }
       return '';
     }

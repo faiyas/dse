@@ -115,15 +115,23 @@ class _SchemeFinancialAbstractScreenState
 
   Future<void> _exportExcelActive() async {
     if (_statement == null) return;
-    final path = await _excelService.generateSchemeFinancialAbstractExcel(_statement!);
-    if (path.isNotEmpty && mounted) {
-      AppSnackBar.showFileSaved(
-        context,
-        title: 'Financial Abstract exported to Excel:',
-        filePath: path,
-      );
-    } else if (mounted) {
-      AppSnackBar.showInfo(context, 'Export cancelled (file not saved).');
+    try {
+      final path = await _excelService.generateSchemeFinancialAbstractExcel(_statement!);
+      if (mounted) {
+        if (path.isNotEmpty) {
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'Financial Abstract exported to Excel:',
+            filePath: path,
+          );
+        } else {
+          AppSnackBar.showCancelled(context);
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        AppSnackBar.showError(context, 'Export failed: $e');
+      }
     }
   }
 
@@ -131,38 +139,47 @@ class _SchemeFinancialAbstractScreenState
     if (_selectedAyId == null) return;
     setState(() => _isLoading = true);
 
-    final Map<SchemeAbstractCategory, SchemeFinancialAbstractStatement> allStmts = {};
-    for (var cat in SchemeAbstractCategory.values) {
-      final s = await _reportService.generateSchemeFinancialAbstractReport(
-        academicYearId: _selectedAyId!,
-        category: cat,
-        discountPct: (cat == SchemeAbstractCategory.samacheerTextbooks ||
-                cat == SchemeAbstractCategory.ncertTextbooks)
-            ? _discountPct
-            : 0.0,
-        roundingUnit: _roundingUnit,
-        schoolTypeFilter:
-            _schoolTypeFilter != 'All School Types' ? _schoolTypeFilter : '',
-        isActual: _isActualMode,
+    try {
+      final Map<SchemeAbstractCategory, SchemeFinancialAbstractStatement> allStmts = {};
+      for (var cat in SchemeAbstractCategory.values) {
+        final s = await _reportService.generateSchemeFinancialAbstractReport(
+          academicYearId: _selectedAyId!,
+          category: cat,
+          discountPct: (cat == SchemeAbstractCategory.samacheerTextbooks ||
+                  cat == SchemeAbstractCategory.ncertTextbooks)
+              ? _discountPct
+              : 0.0,
+          roundingUnit: _roundingUnit,
+          schoolTypeFilter:
+              _schoolTypeFilter != 'All School Types' ? _schoolTypeFilter : '',
+          isActual: _isActualMode,
+        );
+        allStmts[cat] = s;
+      }
+
+      final path = await _excelService.generateAllSchemeFinancialAbstractsExcel(
+        allStmts,
+        _selectedAyName,
       );
-      allStmts[cat] = s;
-    }
 
-    final path = await _excelService.generateAllSchemeFinancialAbstractsExcel(
-      allStmts,
-      _selectedAyName,
-    );
+      setState(() => _isLoading = false);
 
-    setState(() => _isLoading = false);
-
-    if (path.isNotEmpty && mounted) {
-      AppSnackBar.showFileSaved(
-        context,
-        title: 'All Categories Master Abstract exported to Excel:',
-        filePath: path,
-      );
-    } else if (mounted) {
-      AppSnackBar.showInfo(context, 'Export cancelled (file not saved).');
+      if (mounted) {
+        if (path.isNotEmpty) {
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'All Categories Master Abstract exported to Excel:',
+            filePath: path,
+          );
+        } else {
+          AppSnackBar.showCancelled(context);
+        }
+      }
+    } catch (e) {
+      setState(() => _isLoading = false);
+      if (mounted) {
+        AppSnackBar.showError(context, 'Export failed: $e');
+      }
     }
   }
 

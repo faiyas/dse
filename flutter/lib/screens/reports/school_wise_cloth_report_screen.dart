@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/app_snackbar.dart';
 import '../../core/app_theme.dart';
 import '../../models/school_wise_cloth_requirement_model.dart';
 import '../../providers/data_mode_provider.dart';
@@ -175,27 +176,30 @@ class _SchoolWiseClothReportScreenState
 
   Future<void> _exportExcel() async {
     if (_reportResult == null) return;
-    final path = await _excelService.generateSchoolWiseClothRequirementExcel(
-      _reportResult!,
-      regionFilter: _selectedRegion != 'All Regions' ? _selectedRegion : null,
-      zoneFilter: _selectedZone != 'All Zones' ? _selectedZone : null,
-      includeCounts: _includeCounts,
-      includeMeters: _includeMeters,
-    );
-
-    if (path.isNotEmpty && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('School-wise Material Requirement exported to Excel:\n$path'),
-          backgroundColor: AppTheme.successGreen,
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(
-            label: 'OPEN FILE',
-            textColor: Colors.white,
-            onPressed: () => ReportService.openReportFile(path),
-          ),
-        ),
+    try {
+      final path = await _excelService.generateSchoolWiseClothRequirementExcel(
+        _reportResult!,
+        regionFilter: _selectedRegion != 'All Regions' ? _selectedRegion : null,
+        zoneFilter: _selectedZone != 'All Zones' ? _selectedZone : null,
+        includeCounts: _includeCounts,
+        includeMeters: _includeMeters,
       );
+
+      if (mounted) {
+        if (path.isNotEmpty) {
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'School-wise Material Requirement exported to Excel:',
+            filePath: path,
+          );
+        } else {
+          AppSnackBar.showCancelled(context);
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        AppSnackBar.showError(context, 'Export failed: $e');
+      }
     }
   }
 

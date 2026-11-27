@@ -3,6 +3,7 @@ import '../../models/scheme_financial_abstract_model.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../../core/app_snackbar.dart';
 import '../../core/app_theme.dart';
 import '../../providers/data_mode_provider.dart';
 import '../../repositories/academic_year_repository.dart';
@@ -586,20 +587,23 @@ class _OfficialIndentStatementScreenState
 
   Future<void> _exportExcel() async {
     if (_reportData == null) return;
-    final path = await _reportService.exportReportToExcel(_getScopedReportData());
-    if (path.isNotEmpty && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Official Statement exported to Excel:\n$path'),
-          backgroundColor: AppTheme.successGreen,
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(
-            label: 'OPEN FILE',
-            textColor: Colors.white,
-            onPressed: () => ReportService.openReportFile(path),
-          ),
-        ),
-      );
+    try {
+      final path = await _reportService.exportReportToExcel(_getScopedReportData());
+      if (mounted) {
+        if (path.isNotEmpty) {
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'Official Statement exported to Excel:',
+            filePath: path,
+          );
+        } else {
+          AppSnackBar.showCancelled(context);
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        AppSnackBar.showError(context, 'Export failed: $e');
+      }
     }
   }
 

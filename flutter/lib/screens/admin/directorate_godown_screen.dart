@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/app_snackbar.dart';
+import '../../core/app_theme.dart';
 import '../../models/directorate_godown_model.dart';
 import '../../providers/academic_year_provider.dart';
 import '../../services/directorate_godown_service.dart';
@@ -145,22 +147,15 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
     try {
       await _godownService.syncBufferFromReports(_activeAyId, currentScheme);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Report Buffer successfully synchronized from $_activeAyName statutory reports!'),
-            backgroundColor: Colors.green.shade700,
-          ),
+        AppSnackBar.showSuccess(
+          context,
+          'Report Buffer successfully synchronized from $_activeAyName statutory reports!',
         );
       }
       await _resetFiltersAndLoad();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error syncing report buffer: $e'),
-            backgroundColor: Colors.red.shade700,
-          ),
-        );
+        AppSnackBar.showError(context, 'Error syncing report buffer: $e');
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -181,19 +176,20 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
         searchQuery: _searchQuery,
       );
 
-      if (filePath != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Excel exported successfully: $filePath'),
-            backgroundColor: Colors.green.shade700,
-          ),
-        );
+      if (mounted) {
+        if (filePath != null && filePath.isNotEmpty) {
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'Directorate Godown stock exported to Excel:',
+            filePath: filePath,
+          );
+        } else {
+          AppSnackBar.showCancelled(context);
+        }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Export error: $e'), backgroundColor: Colors.red.shade700),
-        );
+        AppSnackBar.showError(context, 'Export failed: $e');
       }
     }
   }
@@ -206,27 +202,26 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
 
       if (mounted) {
         if (result.rowsUpdated > 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Successfully updated ${result.rowsUpdated} items from Excel!'),
-              backgroundColor: Colors.green.shade700,
-            ),
+          AppSnackBar.showSuccess(
+            context,
+            'Successfully updated ${result.rowsUpdated} items from Excel!',
           );
           await _loadData();
         } else if (result.errorMessages.isNotEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Import notice: ${result.errorMessages.first}'),
-              backgroundColor: Colors.orange.shade800,
-            ),
+          AppSnackBar.showInfo(
+            context,
+            'Import notice: ${result.errorMessages.first}',
+          );
+        } else {
+          AppSnackBar.showCancelled(
+            context,
+            message: 'Import cancelled: No file selected.',
           );
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Import failed: $e'), backgroundColor: Colors.red.shade700),
-        );
+        AppSnackBar.showError(context, 'Import failed: $e');
       }
     }
   }

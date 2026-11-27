@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../core/app_snackbar.dart';
 import '../core/app_theme.dart';
 import '../services/excel_service.dart';
 
@@ -32,102 +33,23 @@ class _ExcelActionToolbarState extends State<ExcelActionToolbar> {
   bool _isProcessing = false;
 
   void _handleDownloadTemplate() async {
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     setState(() => _isProcessing = true);
     try {
       final path = await widget.onGenerateTemplate();
       if (mounted) {
-        final messenger = ScaffoldMessenger.of(context);
-        messenger.hideCurrentSnackBar();
         if (path.isNotEmpty) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Demo Excel Template saved to: $path',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () {
-                      messenger.hideCurrentSnackBar();
-                      ExcelService.openFileWithSystemDefault(path);
-                    },
-                    child: const Text(
-                      'Open File',
-                      style: TextStyle(
-                        color: Colors.amber,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white, size: 18),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: () => messenger.hideCurrentSnackBar(),
-                  ),
-                ],
-              ),
-              backgroundColor: AppTheme.successGreen,
-              duration: const Duration(seconds: 5),
-              behavior: SnackBarBehavior.floating,
-              dismissDirection: DismissDirection.horizontal,
-            ),
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'Demo Excel Template saved to:',
+            filePath: path,
           );
-          Timer(const Duration(seconds: 5), () {
-            try { messenger.hideCurrentSnackBar(); } catch (_) {}
-          });
         } else {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const Icon(Icons.info_outline, color: Colors.white70, size: 18),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text('Download cancelled by user (file not saved).'),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white, size: 18),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: () => messenger.hideCurrentSnackBar(),
-                  ),
-                ],
-              ),
-              backgroundColor: Colors.blueGrey.shade800,
-              duration: const Duration(seconds: 3),
-              behavior: SnackBarBehavior.floating,
-              dismissDirection: DismissDirection.horizontal,
-            ),
-          );
+          AppSnackBar.showCancelled(context);
         }
       }
     } catch (e) {
       if (mounted) {
-        final messenger = ScaffoldMessenger.of(context);
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                Expanded(child: Text('Error generating template: $e')),
-                IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white, size: 18),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  onPressed: () => messenger.hideCurrentSnackBar(),
-                ),
-              ],
-            ),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 5),
-          ),
-        );
+        AppSnackBar.showError(context, 'Error generating template: $e');
       }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
@@ -329,61 +251,23 @@ class _ExcelActionToolbarState extends State<ExcelActionToolbar> {
 
   void _handleDownloadVocationalTemplate() async {
     if (widget.onGenerateVocationalTemplate == null) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     setState(() => _isProcessing = true);
     try {
       final path = await widget.onGenerateVocationalTemplate!();
       if (mounted) {
-        final messenger = ScaffoldMessenger.of(context);
-        messenger.hideCurrentSnackBar();
         if (path.isNotEmpty) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Vocational Template saved to: $path',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () {
-                      messenger.hideCurrentSnackBar();
-                      ExcelService.openFileWithSystemDefault(path);
-                    },
-                    child: const Text(
-                      'Open File',
-                      style: TextStyle(
-                        color: Colors.amber,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white, size: 18),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: () => messenger.hideCurrentSnackBar(),
-                  ),
-                ],
-              ),
-              backgroundColor: AppTheme.successGreen,
-              duration: const Duration(seconds: 5),
-              behavior: SnackBarBehavior.floating,
-            ),
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'Vocational Template saved to:',
+            filePath: path,
           );
+        } else {
+          AppSnackBar.showCancelled(context);
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error generating vocational template: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        AppSnackBar.showError(context, 'Error generating vocational template: $e');
       }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
@@ -512,102 +396,23 @@ class _ExcelActionToolbarState extends State<ExcelActionToolbar> {
   }
 
   void _handleExportData() async {
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     setState(() => _isProcessing = true);
     try {
       final path = await widget.onExportData();
       if (mounted) {
-        final messenger = ScaffoldMessenger.of(context);
-        messenger.hideCurrentSnackBar();
         if (path.isNotEmpty) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Data exported to Excel at: $path',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () {
-                      messenger.hideCurrentSnackBar();
-                      ExcelService.openFileWithSystemDefault(path);
-                    },
-                    child: const Text(
-                      'Open File',
-                      style: TextStyle(
-                        color: Colors.amber,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white, size: 18),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: () => messenger.hideCurrentSnackBar(),
-                  ),
-                ],
-              ),
-              backgroundColor: AppTheme.successGreen,
-              duration: const Duration(seconds: 5),
-              behavior: SnackBarBehavior.floating,
-              dismissDirection: DismissDirection.horizontal,
-            ),
+          AppSnackBar.showFileSaved(
+            context,
+            title: 'Data exported to Excel at:',
+            filePath: path,
           );
-          Timer(const Duration(seconds: 5), () {
-            try { messenger.hideCurrentSnackBar(); } catch (_) {}
-          });
         } else {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const Icon(Icons.info_outline, color: Colors.white70, size: 18),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text('Export cancelled by user (file not saved).'),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white, size: 18),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: () => messenger.hideCurrentSnackBar(),
-                  ),
-                ],
-              ),
-              backgroundColor: Colors.blueGrey.shade800,
-              duration: const Duration(seconds: 3),
-              behavior: SnackBarBehavior.floating,
-              dismissDirection: DismissDirection.horizontal,
-            ),
-          );
+          AppSnackBar.showCancelled(context);
         }
       }
     } catch (e) {
       if (mounted) {
-        final messenger = ScaffoldMessenger.of(context);
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                Expanded(child: Text('Export Error: $e')),
-                IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white, size: 18),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  onPressed: () => messenger.hideCurrentSnackBar(),
-                ),
-              ],
-            ),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 5),
-          ),
-        );
+        AppSnackBar.showError(context, 'Export Error: $e');
       }
     } finally {
       if (mounted) setState(() => _isProcessing = false);

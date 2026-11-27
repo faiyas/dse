@@ -143,6 +143,8 @@ class _ItemWiseIndentScreenState extends State<ItemWiseIndentScreen> {
           title: 'Excel file successfully exported:',
           filePath: path,
         );
+      } else if (mounted) {
+        AppSnackBar.showCancelled(context);
       }
     } catch (e) {
       if (mounted) AppSnackBar.showError(context, 'Excel export failed: $e');
@@ -175,6 +177,8 @@ class _ItemWiseIndentScreenState extends State<ItemWiseIndentScreen> {
           title: 'Master 4-Scheme Workbook exported:',
           filePath: path,
         );
+      } else if (mounted) {
+        AppSnackBar.showCancelled(context);
       }
     } catch (e) {
       if (mounted) AppSnackBar.showError(context, 'Master export failed: $e');
