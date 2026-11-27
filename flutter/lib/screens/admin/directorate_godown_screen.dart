@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import '../../models/directorate_godown_model.dart';
 import '../../providers/academic_year_provider.dart';
 import '../../services/directorate_godown_service.dart';
-import '../../theme/app_theme.dart';
+import '../../core/app_theme.dart';
 
 class DirectorateGodownScreen extends StatefulWidget {
   const DirectorateGodownScreen({super.key});
@@ -124,7 +124,7 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Row(
           children: [
-            const Icon(Icons.edit_note, color: AppTheme.primaryNavy),
+            Icon(Icons.edit_note, color: AppTheme.primaryNavy),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -378,7 +378,7 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Row(
           children: [
-            const Icon(Icons.history, color: AppTheme.primaryNavy),
+            Icon(Icons.history, color: AppTheme.primaryNavy),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -483,13 +483,13 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
                       color: AppTheme.primaryNavy.withOpacity(0.1),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.inventory_2_outlined, color: AppTheme.primaryNavy, size: 24),
+                    child: Icon(Icons.inventory_2_outlined, color: AppTheme.primaryNavy, size: 24),
                   ),
                   const SizedBox(width: 12),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Directorate Godown (Buffer Reserve Management)',
                         style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.primaryNavy),
                       ),
@@ -697,8 +697,8 @@ class _DirectorateGodownScreenState extends State<DirectorateGodownScreen> with 
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: DataTable(
-            headingRowColor: MaterialStateProperty.all(Colors.grey.shade50),
-            headingTextStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppTheme.primaryNavy),
+            headingRowColor: WidgetStateProperty.all(Colors.grey.shade50),
+            headingTextStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppTheme.primaryNavy),
             dataRowHeight: 52,
             columns: const [
               DataColumn(label: Text('Item Code')),
