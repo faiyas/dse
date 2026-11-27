@@ -7,6 +7,7 @@ import '../admin/master_dropdowns_screen.dart';
 import '../admin/regions_screen.dart';
 import '../admin/schools_screen.dart';
 import '../admin/admin_warehouse_stock_screen.dart';
+import '../admin/directorate_godown_screen.dart';
 import '../admin/zones_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../notebooks/notebook_config_screen.dart';
@@ -196,6 +197,8 @@ class _DesktopShellState extends State<DesktopShell> {
         return const ProcurementBudgetScreen();
       case AppTab.warehouseAdministration:
         return const AdminWarehouseStockScreen();
+      case AppTab.directorateGodown:
+        return const DirectorateGodownScreen();
       case AppTab.dropdownMasters:
         return const MasterDropdownsScreen();
       case AppTab.studentDashboard:

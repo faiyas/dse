@@ -9,6 +9,7 @@ enum AppTab {
   budget,
   procurementBudget,
   warehouseAdministration,
+  directorateGodown,
   dropdownMasters,
   studentDashboard,
   studentCollection,
@@ -74,6 +75,8 @@ class NavigationProvider with ChangeNotifier {
         return 'Budget Allocation & Procurement Ledger';
       case AppTab.warehouseAdministration:
         return 'Central Warehouse & Zonal Stock Administration';
+      case AppTab.directorateGodown:
+        return 'Directorate Godown (Buffer Reserve Management)';
       case AppTab.dropdownMasters:
         return 'System Master Dropdown Values Administration';
       case AppTab.studentDashboard:

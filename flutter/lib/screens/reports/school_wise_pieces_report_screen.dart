@@ -18,6 +18,7 @@ enum _PieceTableRowType {
   summarySectionBanner,
   summaryZoneRow,
   summaryRegionTotal,
+  summaryRegionGodownBuffer,
   summaryStateTotal,
 }
 
@@ -92,6 +93,16 @@ class _PieceTableRowItem {
   }) =>
       _PieceTableRowItem._(
         type: _PieceTableRowType.summaryRegionTotal,
+        regionName: regionName,
+        regionZones: regionZones,
+      );
+
+  factory _PieceTableRowItem.summaryRegionGodownBuffer({
+    required String regionName,
+    required List<DynamicZonePieceGroup> regionZones,
+  }) =>
+      _PieceTableRowItem._(
+        type: _PieceTableRowType.summaryRegionGodownBuffer,
         regionName: regionName,
         regionZones: regionZones,
       );
@@ -914,8 +925,12 @@ class _SchoolWisePiecesReportScreenState
           ));
         }
 
-        // When region's zones finish -> Regional Summary Row!
+        // When region's zones finish -> Regional Summary Row + Directorate Godown Buffer Row!
         items.add(_PieceTableRowItem.summaryRegion(
+          regionName: regionName,
+          regionZones: regionZones,
+        ));
+        items.add(_PieceTableRowItem.summaryRegionGodownBuffer(
           regionName: regionName,
           regionZones: regionZones,
         ));
@@ -985,6 +1000,12 @@ class _SchoolWisePiecesReportScreenState
                           );
                         case _PieceTableRowType.summaryRegionTotal:
                           return _buildSummaryRegionRow(
+                            item.regionName ?? 'Region',
+                            item.regionZones ?? [],
+                            dynCols,
+                          );
+                        case _PieceTableRowType.summaryRegionGodownBuffer:
+                          return _buildSummaryRegionGodownBufferRow(
                             item.regionName ?? 'Region',
                             item.regionZones ?? [],
                             dynCols,
@@ -1589,6 +1610,72 @@ class _SchoolWisePiecesReportScreenState
               isBold: true,
               bgColor: bg,
               textColor: Colors.indigo.shade900,
+              fontSize: 10.5,
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSummaryRegionGodownBufferRow(
+    String regionName,
+    List<DynamicZonePieceGroup> regionZones,
+    List<DynamicPieceColumnDefinition> dynCols,
+  ) {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF9C3),
+        border: Border(
+          bottom: BorderSide(color: Colors.amber.shade600, width: 1.5),
+        ),
+      ),
+      child: Row(
+        children: [
+          _buildDataCell(
+            '🏛️',
+            width: 45,
+            isBold: true,
+            fontSize: 12,
+          ),
+          _buildDataCell(
+            'DIRECTORATE GODOWN',
+            width: 200,
+            isBold: true,
+            align: Alignment.centerLeft,
+            textColor: Colors.brown.shade900,
+            fontSize: 11.5,
+          ),
+          _buildDataCell(
+            'Buffer Reserve',
+            width: 120,
+            isBold: true,
+            textColor: Colors.brown.shade900,
+            fontSize: 11,
+          ),
+          _buildDataCell(
+            'Contingency Buffer (+3.0%) for ${regionName.toUpperCase()}',
+            width: 240,
+            isBold: true,
+            align: Alignment.centerLeft,
+            textColor: Colors.brown.shade800,
+            fontSize: 10.5,
+          ),
+          ...dynCols.map((col) {
+            int sum = 0;
+            for (var z in regionZones) {
+              final raw = col.getZoneRawValue(z);
+              if (raw is num) {
+                sum += raw.toInt();
+              }
+            }
+            final buf = (sum * 0.03).ceil();
+            return _buildDataCell(
+              buf > 0 ? '+$buf' : '-',
+              width: col.columnWidth,
+              isBold: true,
+              bgColor: const Color(0xFFFEF08A),
+              textColor: Colors.brown.shade900,
               fontSize: 10.5,
             );
           }),

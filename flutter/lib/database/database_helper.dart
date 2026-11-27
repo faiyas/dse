@@ -65,6 +65,7 @@ class DatabaseHelper {
     await _ensureActualSchema(db);
     await _ensureWarehouseStockSchema(db);
     await _ensureZoneHeadStockSchema(db);
+    await _ensureDirectorateGodownSchema(db);
   }
 
   Future<void> ensureBudgetSchemaPublic() async {
@@ -238,6 +239,58 @@ class DatabaseHelper {
           UNIQUE(academic_year_id, scheme_type, zone_id, item_id),
           FOREIGN KEY (academic_year_id) REFERENCES academic_years (id) ON DELETE CASCADE,
           FOREIGN KEY (zone_id) REFERENCES zones (id) ON DELETE CASCADE
+        );
+      ''');
+    } catch (_) {}
+  }
+
+  Future<void> ensureDirectorateGodownSchemaPublic() async {
+    final db = await database;
+    await _ensureDirectorateGodownSchema(db);
+  }
+
+  Future<void> _ensureDirectorateGodownSchema(Database db) async {
+    try {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS directorate_godown_stocks (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          academic_year_id INTEGER NOT NULL,
+          scheme_type TEXT NOT NULL,
+          item_id INTEGER NOT NULL,
+          item_code TEXT NOT NULL,
+          item_name TEXT NOT NULL,
+          region_name TEXT NOT NULL DEFAULT 'Puducherry',
+          previous_godown_stock REAL NOT NULL DEFAULT 0.0,
+          sanctioned_buffer_qty REAL NOT NULL DEFAULT 0.0,
+          is_buffer_manual_override INTEGER NOT NULL DEFAULT 0,
+          total_available_qty REAL NOT NULL DEFAULT 0.0,
+          issued_qty REAL NOT NULL DEFAULT 0.0,
+          current_balance_qty REAL NOT NULL DEFAULT 0.0,
+          notes TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          UNIQUE(academic_year_id, scheme_type, item_id, region_name),
+          FOREIGN KEY (academic_year_id) REFERENCES academic_years (id) ON DELETE CASCADE
+        );
+      ''');
+
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS directorate_godown_transactions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          godown_stock_id INTEGER NOT NULL,
+          academic_year_id INTEGER NOT NULL,
+          scheme_type TEXT NOT NULL,
+          item_id INTEGER NOT NULL,
+          transaction_type TEXT NOT NULL DEFAULT 'ISSUE',
+          quantity REAL NOT NULL,
+          recipient_type TEXT NOT NULL,
+          recipient_name TEXT NOT NULL,
+          school_id INTEGER,
+          issue_date TEXT NOT NULL,
+          notes TEXT,
+          created_at TEXT NOT NULL,
+          FOREIGN KEY (godown_stock_id) REFERENCES directorate_godown_stocks (id) ON DELETE CASCADE,
+          FOREIGN KEY (academic_year_id) REFERENCES academic_years (id) ON DELETE CASCADE
         );
       ''');
     } catch (_) {}

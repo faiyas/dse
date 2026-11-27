@@ -149,6 +149,13 @@ class DesktopSidebar extends StatelessWidget {
                 _buildNavItem(
                   context,
                   nav,
+                  AppTab.directorateGodown,
+                  'Directorate Godown',
+                  Icons.inventory_2_outlined,
+                ),
+                _buildNavItem(
+                  context,
+                  nav,
                   AppTab.dropdownMasters,
                   'Dropdown Masters',
                   Icons.list_alt_outlined,
